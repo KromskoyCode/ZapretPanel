@@ -9,6 +9,127 @@ using System.Windows.Media.Imaging;
 
 partial class PanelApp
 {
+    void TestCardLayout(Border canvas)
+    {
+        var originals = libraryGames.ToArray();
+        libraryGames.Clear();
+        foreach (int count in new[] { 0, 1, 2, 3, 4, 5, 6, 7, 23, 24, 25, 48, 49, 100 })
+        {
+            while (libraryGames.Count < count)
+            {
+                int i = libraryGames.Count;
+                var entry = new GameEntry { Name = "Game " + i, Target = "demo" + i, IconChecked = true };
+                if (i == 0)
+                    entry.Look.Alias = new string('Ш', 60);
+                libraryGames.Add(entry);
+            }
+            RenderGames();
+            if (gameCards.Children.Count != Math.Min(GamePageSize, count) ||
+                (emptyGames.Visibility == Visibility.Visible) != (count == 0) ||
+                (nextGames.Visibility == Visibility.Visible) != (count > GamePageSize))
+                throw new Exception("Wrong library state for " + count);
+            foreach (int width in new[] { 600, 653, 654, 720, 875, 884, 1210, 720 })
+            {
+                canvas.Measure(new Size(width + 40, 598));
+                canvas.Arrange(new Rect(0, 0, width + 40, 598));
+                canvas.UpdateLayout();
+                int columns = Math.Max(1, (width + 12) / 222);
+                if (count > 0 && gameSearch.ActualWidth < 190)
+                    throw new Exception("Search field clipped");
+                for (int i = 0; i < gameCards.Children.Count; i++)
+                {
+                    var card = (Border)gameCards.Children[i];
+                    var point = card.TranslatePoint(new Point(), gameCards);
+                    if (card.ActualWidth < 185 || point.X < 0 || point.X + card.ActualWidth > gameCards.ActualWidth + 1 ||
+                        Math.Abs(point.X - (6 + (i % columns) * gameCards.ItemWidth)) > 1)
+                        throw new Exception("Card layout at width " + width + ", count " + count + ", item " + i);
+                }
+                if (count <= columns * 2 && gameScroll.ScrollableHeight > 1)
+                    throw new Exception("Unnecessary scrolling at width " + width + ", count " + count);
+            }
+        }
+        libraryGames.RemoveRange(25, libraryGames.Count - 25);
+        nextGames.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        if (gamePage != 1 || gameCards.Children.Count != 1 || nextGames.IsEnabled || !prevGames.IsEnabled)
+            throw new Exception("Last card on second page");
+        var menu = GameActions(libraryGames[24], new Button());
+        ((MenuItem)menu.Items[2]).RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+        if (gamePage != 0 || gameCards.Children.Count != 24 || nextGames.Visibility != Visibility.Collapsed)
+            throw new Exception("Removing the last card on a page");
+        foreach (var game in libraryGames)
+            hiddenGames.Add(game.Key);
+        RenderGames();
+        if (emptyGames.Visibility != Visibility.Visible || restoreGames.Visibility != Visibility.Visible)
+            throw new Exception("All cards hidden");
+        canvas.UpdateLayout();
+        double gap = restoreGames.TranslatePoint(new Point(), gameSearch).X - gameSearch.ActualWidth;
+        if (gap < 15 || gameSearch.Template.FindName("PART_ContentHost", gameSearch) == null)
+            throw new Exception("Game search field or restore button spacing");
+        gameSearch.Text = "unmatched";
+        restoreGames.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        if (gameSearch.Text.Length != 0 || hiddenGames.Count != 0 || gameCards.Children.Count != 24)
+            throw new Exception("Restore hidden cards");
+        libraryGames.Clear();
+        libraryGames.AddRange(originals);
+        RenderGames();
+        canvas.UpdateLayout();
+        Console.WriteLine("Card layout: 14 library sizes, 7 widths, deletion, filters and restore OK");
+    }
+
+    async Task TestGameSearch()
+    {
+        Navigate("game");
+        for (int i = 0; i < 100 && !gameSearch.IsEnabled; i++)
+            await Task.Delay(50);
+        if (!gameSearch.IsEnabled)
+            throw new Exception("Game library did not load");
+        var original = libraryGames.ToArray();
+        bool savedMotion = reduceMotion;
+        try
+        {
+            libraryGames.Clear();
+            for (int i = 0; i < 12; i++)
+                libraryGames.Add(new GameEntry { Name = "Sample " + i, Target = "test" + i, IconChecked = true });
+            RenderGames();
+            w.UpdateLayout();
+            reduceMotion = true;
+            gameSearch.Text = "Sample 9";
+            if (cardDust != null || gameCards.Children.Count != 1)
+                throw new Exception("Reduced motion search");
+            gameSearch.Clear();
+            w.UpdateLayout();
+            reduceMotion = false;
+            gameSearch.Text = "Sample 1";
+            if (gameCards.Children.Count != 3 || (Motion && gameScroll.IsVisible && cardDust == null))
+                throw new Exception("Game search transition");
+            var prior = cardDust;
+            gameSearch.Text = "Sample 1 ";
+            if (cardDust != prior)
+                throw new Exception("Unchanged results restarted the animation");
+            gameSearch.Text = "Sample 11";
+            gameSearch.Clear();
+            w.UpdateLayout();
+            gameSearch.Text = "Sample 5";
+            await Task.Delay(700);
+            if (cardDust != null || leavingCards.Children.Count != 0 || gameCards.Children.Count != 1)
+                throw new Exception("Dissolve cleanup");
+            gameSearch.Clear();
+            w.UpdateLayout();
+            gameSearch.Text = "Missing game";
+            Navigate("home");
+            if (cardDust != null || gameCards.Children.Count != 0)
+                throw new Exception("Game page exit");
+            Console.WriteLine("Game search, reduced motion, fast typing and dissolve cleanup OK. Motion " + Motion);
+        }
+        finally
+        {
+            reduceMotion = savedMotion;
+            libraryGames.Clear();
+            libraryGames.AddRange(original);
+            gameSearch.Clear();
+        }
+    }
+
     void PreviewDashboard()
     {
         // Synthetic data stays inside the offline screenshot test.

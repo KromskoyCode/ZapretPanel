@@ -122,15 +122,12 @@ partial class PanelApp
     }
     void LiveIndicators()
     {
-        foreach (string id in new[] { "ai", "game" })
-        {
-            var button = Btn(id);
-            if (button.Template == null)
-                continue;
-            var dot = button.Template.FindName("liveDot", button) as FrameworkElement;
-            if (dot != null)
-                dot.Visibility = (id == "ai" ? relay != null : trace != null) ? Visibility.Visible : Visibility.Collapsed;
-        }
+        var button = Btn("ai");
+        if (button.Template == null)
+            return;
+        var dot = button.Template.FindName("liveDot", button) as FrameworkElement;
+        if (dot != null)
+            dot.Visibility = relay != null ? Visibility.Visible : Visibility.Collapsed;
     }
     void AnimateSwitch(Button button, bool before)
     {

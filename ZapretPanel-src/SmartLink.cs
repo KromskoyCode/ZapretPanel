@@ -189,7 +189,7 @@ partial class PanelApp
     {
         return smartMode != SmartMode.Off && AutoStartProfile && !closed && !quitting && !switching && !comparing &&
             !changingEngine && !recovering && !aiBusy && aiBox == null && settings == null && dialog == null &&
-            trace == null && !readingReports && owned != null && !owned.HasExited && SmartNetwork(current, CurrentNetwork);
+            !readingReports && owned != null && !owned.HasExited && SmartNetwork(current, CurrentNetwork);
     }
     void ResetWatch()
     {

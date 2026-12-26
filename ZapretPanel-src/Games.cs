@@ -1,385 +1,662 @@
 ﻿using System;
 using System.IO;
-using System.Windows.Media;
 using System.Linq;
-using System.Text.RegularExpressions;
-using System.Collections.Generic;
 using System.Windows;
 using System.Windows.Controls;
-using System.Windows.Threading;
-using System.Net;
-using System.Net.NetworkInformation;
-using System.Diagnostics;
-using System.Threading.Tasks;
+using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
 
 partial class PanelApp
 {
-    Window games;
-    GameTrace trace;
-    Process game;
-    readonly DispatcherTimer monitor = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
-    readonly Dictionary<string, DateTime> seen = new Dictionary<string, DateTime>();
-    readonly Dictionary<string, List<int>> samples = new Dictionary<string, List<int>>();
-    ComboBox apps, servers;
-    TextBlock gameInfo, lastPing, gameSummary;
-    ListBox measurements;
-    Button watch;
-    bool measuring;
-    DateTime nextCleanup, sessionStart;
-    void Cleanup()
+    const int GamePageSize = 24;
+    WrapPanel gameCards;
+    ScrollViewer gameScroll;
+    TextBlock gameNotice, gameCount, gameGuide, emptyTitle, emptyText, emptySymbol;
+    StackPanel emptyGames;
+    DockPanel gameBar;
+    TextBox gameSearch;
+    Button addGame, restoreGames, nextGames, prevGames;
+    GameEntry draggedGame;
+    int gamePage;
+
+    void GameMessage(string message)
     {
-        var now = DateTime.UtcNow;
-        if (now < nextCleanup)
-            return;
-        nextCleanup = now.AddMinutes(10);
-        if (games != null && sessionStart != default(DateTime) && now - sessionStart >= TimeSpan.FromHours(48))
-        {
-            seen.Clear();
-            samples.Clear();
-            servers.Items.Clear();
-            measurements.Items.Clear();
-            sessionStart = now;
-        }
-        try
-        {
-            DateTime cutoff = now.AddHours(-48);
-            DeleteReports(Reports(cutoff));
-            if (reportCache.RemoveAll(r => r.Utc <= cutoff) > 0)
-            {
-                UpdateSuggestions();
-                UpdatePlan();
-                if (!archive)
-                    ShowRecords();
-            }
-        }
-        catch (IOException) { }
-        catch (UnauthorizedAccessException) { }
+        gameNotice.Text = message;
+        gameNotice.Visibility = String.IsNullOrEmpty(message) ? Visibility.Collapsed : Visibility.Visible;
     }
-    class AppItem
+
+    void MoveGame(GameEntry game, int index)
     {
-        public string Name; public int Id; public bool Visible;
-        public override string ToString()
-        {
-            return Name + "   ·   " + Id;
-        }
+        if (index < 0 || index >= libraryGames.Count || !libraryGames.Remove(game))
+            return;
+        libraryGames.Insert(index, game);
     }
-    void FillGames()
+
+    void UpdateCards()
     {
-        var items = new List<AppItem>();
-        int self;
-        using (var proc = Process.GetCurrentProcess())
-            self = proc.Id;
-        foreach (Process p in Process.GetProcesses())
-            using (p)
-            {
-                try
-                {
-                    if (p.Id != self && p.SessionId != 0)
-                        items.Add(new AppItem { Id = p.Id, Name = p.ProcessName, Visible = p.MainWindowHandle != IntPtr.Zero });
-                }
-                catch { }
-            }
-        apps.ItemsSource = items.OrderByDescending(x => x.Visible).ThenBy(x => x.Name).ToList();
-        apps.SelectedIndex = -1;
+        GameMessage("");
+        SaveGames();
+        RenderGames();
     }
-    void EndMonitor()
+
+    void WireCardDrag(Border card, GameEntry game, FrameworkElement handle)
     {
-        monitor.Stop();
-        if (trace != null)
+        Point start = new Point();
+        handle.Cursor = Cursors.SizeAll;
+        handle.ToolTip = "Перетащите на другую карточку, чтобы поменять порядок";
+        handle.MouseLeftButtonDown += (s, e) =>
         {
-            trace.Dispose();
-            trace = null;
-            LiveIndicators();
-        }
-        if (game != null)
-        {
-            game.Dispose();
-            game = null;
-        }
-        if (games == null)
-            return;
-        watch.Content = "Начать замеры";
-        apps.IsEnabled = true;
-        gameInfo.Text = "Замеры остановлены. Результаты остаются до нового замера или закрытия окна.";
-    }
-    void StartMonitor()
-    {
-        if (trace != null)
-        {
-            EndMonitor();
-            return;
-        }
-        if (comparing)
-        {
-            gameInfo.Text = "Сначала завершите сравнение профилей.";
-            return;
-        }
-        var app = apps.SelectedItem as AppItem;
-        if (app == null)
-        {
-            gameInfo.Text = "Выберите процесс запущенной игры.";
-            return;
-        }
-        if (!AdminPage("game"))
-            return;
-        try
-        {
-            game = Process.GetProcessById(app.Id);
-            if (game.ProcessName != app.Name || game.HasExited)
-                throw new Exception("Обновите список процессов.");
-            trace = new GameTrace(app.Id);
-            LiveIndicators();
-            sessionStart = DateTime.UtcNow;
-            seen.Clear();
-            samples.Clear();
-            servers.Items.Clear();
-            measurements.Items.Clear();
-            gameSummary.Text = "Ожидаем сетевые события…";
-            lastPing.Text = "—";
-            gameInfo.Text = "Идёт поиск адресов. Откройте онлайн-матч.";
-            apps.IsEnabled = false;
-            watch.Content = "Остановить";
-            monitor.Start();
-        }
-        catch (Exception e) { EndMonitor(); gameInfo.Text = e.Message; }
-    }
-    static object Numbers(List<int> data, string mode = "")
-    {
-        var good = data.Where(t => t >= 0).OrderBy(t => t).ToArray();
-        int n = good.Length;
-        string med = n == 0 ? "—" : ((good[n / 2] + good[(n - 1) / 2]) / 2).ToString();
-        string high = n == 0 ? "—" : good[(int)Math.Ceiling(n * .95) - 1].ToString();
-        return new
-        {
-            Mode = mode,
-            Med = n > 0 ? med + " мс" : med,
-            High = n > 0 ? high + " мс" : high,
-            Loss = (data.Count - n) + "/" + data.Count
+            start = e.GetPosition(handle);
+            handle.CaptureMouse();
         };
-    }
-    string GameMode()
-    {
-        bool ownedRunning = owned != null && !owned.HasExited;
-        bool external, tunnel;
-        ReadMeasurementMode(ownedRunning, out external, out tunnel);
-        string mode = ownedRunning ? EngineName + " · " + Short(running) : external ? "Внешний winws" : "Без Zapret";
-        return mode + (tunnel ? " + Happ" : "");
-    }
-    string ModeTitle(string mode)
-    {
-        string key = mode.EndsWith(" + Happ") ? mode.Substring(0, mode.Length - 7) : mode;
-        return names.Contains(key) ? Short(key) + mode.Substring(key.Length) : mode;
-    }
-    void DisplaySamples()
-    {
-        measurements.Items.Clear();
-        string prefix = servers.SelectedItem + "|";
-        foreach (var pair in samples.Where(p => p.Key.StartsWith(prefix)))
-            measurements.Items.Add(Numbers(pair.Value, ModeTitle(pair.Key.Substring(prefix.Length))));
-    }
-    async Task MeasureGame()
-    {
-        if (measuring || trace == null)
-            return;
-        measuring = true;
-        var current = trace;
-        try
+        handle.MouseLeftButtonUp += delegate
         {
-            if (game.HasExited || current.Ended)
-            {
-                EndMonitor();
-                gameInfo.Text = "Игра или сессия мониторинга завершилась.";
+            handle.ReleaseMouseCapture();
+        };
+        handle.MouseMove += (s, e) =>
+        {
+            if (!handle.IsMouseCaptured || e.LeftButton != MouseButtonState.Pressed)
                 return;
-            }
-            var active = current.Drain();
-            var now = DateTime.UtcNow;
-            foreach (var key in seen.Where(k => now - k.Value > TimeSpan.FromSeconds(20)).Select(k => k.Key).ToList())
-            {
-                seen.Remove(key);
-                servers.Items.Remove(key);
-            }
-            foreach (var pair in active.OrderByDescending(x => x.Value).Take(24))
-            {
-                if (!seen.ContainsKey(pair.Key))
-                    servers.Items.Add(pair.Key);
-                seen[pair.Key] = now;
-            }
-            if (servers.SelectedIndex < 0 && servers.Items.Count > 0)
-                servers.SelectedIndex = 0;
-            string endpoint = servers.SelectedItem as string;
-            if (endpoint == null)
-            {
-                lastPing.Text = "—";
-                gameSummary.Text = "Нет активных адресов";
-                gameInfo.Text = "Ждём TCP или UDP выбранного процесса. Локальные адреса прокси не показываются.";
+            var delta = e.GetPosition(handle) - start;
+            if (Math.Abs(delta.X) < SystemParameters.MinimumHorizontalDragDistance &&
+                Math.Abs(delta.Y) < SystemParameters.MinimumVerticalDragDistance)
                 return;
-            }
-            string mode = GameMode();
-            gameSummary.Text = ModeTitle(mode);
-            int count;
-            active.TryGetValue(endpoint, out count);
-            if (count == 0)
-            {
-                gameInfo.Text = "Нет новых отправок к этому адресу. Можно выбрать другой.";
-                lastPing.Text = "—";
-                return;
-            }
-            gameInfo.Text = "За последний интервал отправок к адресу — " + count + ".  Активных адресов — " + seen.Count;
-            int ms = -1;
+            handle.ReleaseMouseCapture();
+            draggedGame = game;
+            card.Opacity = .5;
             try
             {
-                using (var probe = new Ping())
-                {
-                    var reply = await probe.SendPingAsync(IPAddress.Parse(endpoint.Substring(4)), 1200);
-                    if (reply.Status == IPStatus.Success)
-                        ms = (int)reply.RoundtripTime;
-                }
+                DragDrop.DoDragDrop(card, new DataObject("ZapretPanel.GameCard", "move"), DragDropEffects.Move);
             }
-            catch (PingException) { }
-            if (trace != current || endpoint != servers.SelectedItem as string || GameMode() != mode || comparing)
-                return;
-            lastPing.Text = ms < 0 ? "Нет ответа" : ms + " мс";
-            string group = endpoint + "|" + mode;
-            if (!samples.ContainsKey(group))
+            finally { draggedGame = null; card.Opacity = 1; }
+        };
+        card.AllowDrop = true;
+        card.DragOver += (s, e) =>
+        {
+            bool valid = draggedGame != null && draggedGame != game;
+            e.Effects = valid ? DragDropEffects.Move : DragDropEffects.None;
+            e.Handled = true;
+            if (valid)
+                card.BorderBrush = Color("#BCA6FF");
+            if (draggedGame != null)
             {
-                if (samples.Count >= 256)
-                    samples.Remove(samples.Keys.First());
-                samples[group] = new List<int>();
+                double y = e.GetPosition(gameScroll).Y;
+                if (y < 36)
+                    gameScroll.LineUp();
+                else if (y > gameScroll.ActualHeight - 36)
+                    gameScroll.LineDown();
             }
-            var list = samples[group];
-            list.Add(ms);
-            if (list.Count > 120)
-                list.RemoveAt(0);
-            DisplaySamples();
-        }
-        catch (Exception e) { if (trace == current) { EndMonitor(); gameInfo.Text = e.Message; } }
-        finally { measuring = false; }
+        };
+        card.DragLeave += delegate
+        {
+            card.BorderBrush = Color("#343541");
+        };
+        card.Drop += (s, e) =>
+        {
+            card.BorderBrush = Color("#343541");
+            if (draggedGame == null || draggedGame == game)
+                return;
+            e.Handled = true;
+            e.Effects = DragDropEffects.Move;
+            MoveGame(draggedGame, libraryGames.IndexOf(game));
+            UpdateCards();
+        };
     }
+
+    static readonly string[] GameColors = { "#734BCD", "#B1415E", "#226AAC", "#187F79", "#854DC1", "#BD6330", "#5258BC" };
+    static readonly string[] GamePatterns = {
+        "M0,82 L68,0 H94 L26,82 Z M44,82 L112,0 H121 L53,82 Z M72,82 L140,0 H184 L116,82 Z",
+        "M0,76 V55 H30 V30 H60 V5 H86 V31 H116 V56 H146 V76 Z M96,21 V0 H116 V21 Z M13,31 V10 H34 V31 Z",
+        "M0,0 H38 L76,38 L38,76 H0 L38,38 Z M55,0 H72 L110,38 L72,76 H55 L93,38 Z M88,0 H115 L153,38 L115,76 H88 L126,38 Z",
+        "M0,76 Q65,-50 148,28 L148,46 Q68,-18 24,76 Z M33,76 Q74,1 148,55 V76 Q87,26 55,76 Z"
+    };
+
+    static SolidColorBrush GameTint(string hex)
+    {
+        var brush = new SolidColorBrush((System.Windows.Media.Color)ColorConverter.ConvertFromString(hex));
+        brush.Freeze();
+        return brush;
+    }
+
+    static int GameHash(GameEntry game)
+    {
+        int hash = 0;
+        foreach (char ch in game.Name)
+            hash = (hash * 31 + ch) & 65535;
+        return hash;
+    }
+
+    static int GameTone(GameEntry game)
+    {
+        return game.Look.Tone < 0 ? (game.Valorant ? 1 : GameHash(game) % GameColors.Length) : game.Look.Tone;
+    }
+
+    Border GameCard(GameEntry game, bool preview = false)
+    {
+        var body = new StackPanel();
+        var card = new Border
+        {
+            Child = body,
+            Tag = game,
+            Background = Color("#1B1C25"),
+            BorderBrush = Color("#343541"),
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(16),
+            Margin = new Thickness(6)
+        };
+        LoadArtwork(game);
+        int pattern = game.Look.Pattern < 0 ? (GameHash(game) >> 3) % GamePatterns.Length : game.Look.Pattern;
+        var hue = GameTint(GameColors[GameTone(game)]);
+        var art = new Grid { Height = 76, ClipToBounds = true };
+        var band = new Border
+        {
+            Child = art,
+            CornerRadius = new CornerRadius(15, 15, 0, 0),
+            Background = new LinearGradientBrush(GameTint("#1B1933").Color, hue.Color, 8)
+        };
+        body.Children.Add(band);
+        if (game.Cover != null)
+            band.Background = new ImageBrush(game.Cover) { Stretch = Stretch.UniformToFill };
+        else if (pattern < GamePatterns.Length)
+        {
+            var motif = new System.Windows.Shapes.Path
+            {
+                Data = Geometry.Parse(GamePatterns[pattern]),
+                Fill = Brushes.White,
+                Opacity = .12,
+                HorizontalAlignment = HorizontalAlignment.Right,
+                Margin = new Thickness(0, 0, 12, 0)
+            };
+            art.Children.Add(motif);
+        }
+        var icon = game.Badge ?? GameIcon(game);
+        string initials = String.Concat(game.Title.Split(new[] { ' ', '-', '_' }, StringSplitOptions.RemoveEmptyEntries)
+            .Take(2).Select(x => System.Globalization.StringInfo.GetNextTextElement(x))).ToUpperInvariant();
+        var monogram = new TextBlock
+        {
+            Text = initials,
+            FontSize = 20,
+            FontWeight = FontWeights.Bold,
+            Foreground = Brushes.White,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        art.Children.Add(new Border
+        {
+            Background = GameTint("#40101116"),
+            BorderBrush = GameTint("#45FFFFFF"),
+            BorderThickness = new Thickness(1),
+            Width = 48,
+            Height = 48,
+            CornerRadius = new CornerRadius(13),
+            HorizontalAlignment = HorizontalAlignment.Left,
+            Margin = new Thickness(14, 0, 0, 0),
+            Child = icon == null ? (UIElement)monogram : new Image { Source = icon, Width = 32, Height = 32 }
+        });
+        art.Children.Add(new TextBlock
+        {
+            Text = "\uE700",
+            FontFamily = new FontFamily("Segoe MDL2 Assets"),
+            Foreground = Brushes.White,
+            Opacity = .8,
+            VerticalAlignment = VerticalAlignment.Center,
+            HorizontalAlignment = HorizontalAlignment.Right,
+            FontSize = 18,
+            Margin = new Thickness(0, 0, 18, 0)
+        });
+        if (!preview)
+            WireCardDrag(card, game, band);
+        var content = new StackPanel { Margin = new Thickness(14, 11, 14, 14) };
+        body.Children.Add(content);
+        var title = CardTitle(game.Title);
+        title.TextWrapping = TextWrapping.NoWrap;
+        title.TextTrimming = TextTrimming.CharacterEllipsis;
+        title.ToolTip = new TextBlock { Text = game.Title + "\n" + (game.Folder ?? game.Target), MaxWidth = 410, TextWrapping = TextWrapping.Wrap };
+        title.Margin = new Thickness(0, 0, 0, 2);
+        content.Children.Add(title);
+        content.Children.Add(UiText(game.Source));
+        var actions = new DockPanel { Margin = new Thickness(0, 12, 0, 0) };
+        content.Children.Add(actions);
+        var more = UiButton("•••");
+        more.Padding = new Thickness(9, 4, 9, 4);
+        more.Margin = new Thickness(8, 0, 0, 0);
+        more.ToolTip = "Действия с карточкой";
+        System.Windows.Automation.AutomationProperties.SetName(more, "Действия с карточкой " + game.Title);
+        DockPanel.SetDock(more, Dock.Right);
+        actions.Children.Add(more);
+        var play = UiButton("▶   Играть");
+        System.Windows.Automation.AutomationProperties.SetName(play, "Играть · " + game.Title);
+        play.Margin = new Thickness(0);
+        play.ToolTip = "Если игра не открылась, запустите её через лаунчер или добавьте ярлык.";
+        Primary(play);
+        play.Click += delegate
+        {
+            LaunchGame(game);
+        };
+        actions.Children.Add(play);
+        if (preview)
+        {
+            card.IsHitTestVisible = false;
+            play.Focusable = more.Focusable = false;
+            return card;
+        }
+        more.Click += delegate
+        {
+            GameActions(game, more).IsOpen = true;
+        };
+        card.MouseEnter += delegate
+        {
+            card.BorderBrush = Color("#BCA6FF");
+            if (Motion && draggedGame == null)
+                band.BeginAnimation(UIElement.OpacityProperty, Ease(.78, 1, 160));
+        };
+        card.MouseLeave += delegate
+        {
+            card.BorderBrush = Color("#343541");
+        };
+        return card;
+    }
+
+    ContextMenu GameActions(GameEntry game, Button more)
+    {
+        var menu = new ContextMenu
+        {
+            PlacementTarget = more,
+            Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom,
+            VerticalOffset = 5,
+            Style = (Style)w.Resources["gameActions"],
+            ItemContainerStyle = (Style)w.Resources["gameAction"]
+        };
+        menu.Resources.MergedDictionaries.Add(w.Resources);
+        var customize = new MenuItem { Header = "Настроить карточку", Icon = "\uE70F" };
+        customize.Click += delegate
+        {
+            EditGameCard(game);
+        };
+        menu.Items.Add(customize);
+        var first = new MenuItem { Header = "В начало списка", Icon = "\uE74A", IsEnabled = libraryGames.FirstOrDefault() != game };
+        first.Click += delegate
+        {
+            MoveGame(game, 0);
+            gamePage = 0;
+            UpdateCards();
+            gameScroll.ScrollToTop();
+        };
+        menu.Items.Add(first);
+        var remove = new MenuItem
+        {
+            Header = game.Manual ? "Убрать из библиотеки" : "Скрыть игру",
+            Icon = game.Manual ? "\uE711" : null,
+            Tag = game.Manual ? "remove" : "hide"
+        };
+        remove.Click += delegate
+        {
+            if (game.Manual)
+            {
+                int position = libraryGames.IndexOf(game);
+                libraryGames.RemoveAt(position);
+                try
+                {
+                    WriteGameFile();
+                }
+                catch (Exception ex)
+                {
+                    libraryGames.Insert(position, game);
+                    GameMessage("Не удалось убрать карточку. " + ex.Message);
+                    return;
+                }
+                DiscardArtwork(game.Look.Cover);
+                DiscardArtwork(game.Look.Badge);
+                GameMessage("");
+                RenderGames();
+            }
+            else
+            {
+                hiddenGames.Add(game.Key);
+                UpdateCards();
+            }
+        };
+        menu.Items.Add(remove);
+        return menu;
+    }
+
+    GameEntry[] MatchingGames()
+    {
+        string query = gameSearch.Text.Trim();
+        return libraryGames.Where(g => !hiddenGames.Contains(g.Key) &&
+            (g.Name + " " + g.Title + " " + g.Source).IndexOf(query, StringComparison.CurrentCultureIgnoreCase) >= 0).ToArray();
+    }
+
+    void WirePageDrop(Button button, int direction)
+    {
+        button.AllowDrop = true;
+        button.DragOver += (s, e) =>
+        {
+            e.Effects = draggedGame != null && button.IsEnabled ? DragDropEffects.Move : DragDropEffects.None;
+            e.Handled = true;
+        };
+        button.Drop += (s, e) =>
+        {
+            if (draggedGame == null || !button.IsEnabled)
+                return;
+            var first = MatchingGames().ElementAtOrDefault((gamePage + direction) * GamePageSize);
+            if (first == null)
+                return;
+            e.Effects = DragDropEffects.Move;
+            e.Handled = true;
+            MoveGame(draggedGame, libraryGames.IndexOf(first));
+            gamePage += direction;
+            UpdateCards();
+            gameScroll.ScrollToTop();
+        };
+    }
+
+    void RenderGames(bool searching = false)
+    {
+        var matches = MatchingGames();
+        int pages = Math.Max(1, (matches.Length + GamePageSize - 1) / GamePageSize);
+        if (gamePage >= pages)
+            gameScroll.ScrollToTop();
+        gamePage = Math.Max(0, Math.Min(gamePage, pages - 1));
+        prevGames.Visibility = nextGames.Visibility = pages > 1 ? Visibility.Visible : Visibility.Collapsed;
+        prevGames.IsEnabled = gamePage > 0;
+        nextGames.IsEnabled = gamePage + 1 < pages;
+        int start = gamePage * GamePageSize;
+        int end = Math.Min(start + GamePageSize, matches.Length);
+        bool query = !String.IsNullOrWhiteSpace(gameSearch.Text);
+        bool hidden = libraryGames.Any(g => hiddenGames.Contains(g.Key));
+        gameCount.Text = pages > 1 ? (start + 1 == end ? end.ToString() : (start + 1) + "–" + end) + " из " + matches.Length :
+            (query ? "Найдено · " : "Игр в списке · ") + matches.Length;
+        gameCount.ToolTip = pages > 1 ? "Страница " + (gamePage + 1) + " из " + pages : null;
+        restoreGames.Visibility = hidden ? Visibility.Visible : Visibility.Collapsed;
+        gameBar.Visibility = libraryGames.Count == 0 && !query ? Visibility.Collapsed : Visibility.Visible;
+        gameGuide.Text = matches.Length > 1 ? "Чтобы изменить порядок, перетащите карточку за цветную часть." :
+            "Добавляйте игры и запускайте их прямо из панели.";
+        emptyTitle.Text = query ? "Ничего не найдено" : hidden ? "Все игры скрыты" : "Добавьте первую игру";
+        emptyText.Text = query ? "Попробуйте другое название или очистите поиск." :
+            hidden ? "Нажмите «Вернуть скрытые», чтобы снова увидеть карточки." :
+            "Нажмите «Добавить игру» и выберите один или несколько ярлыков или файлов EXE.";
+        emptySymbol.Text = query ? "\uE721" : "\uE7FC";
+        emptyGames.Visibility = matches.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
+        var visible = matches.Skip(start).Take(GamePageSize).ToList();
+        UpdateGameGrid(visible, searching);
+    }
+
+    void SizeGameGrid()
+    {
+        // Choose the column count before accounting for the vertical scroll bar.
+        double width = gameCards.ActualWidth;
+        if (width > 0 && gameScroll.ActualWidth > 0)
+        {
+            int columns = Math.Max(1, (int)((gameScroll.ActualWidth + 12) / 222));
+            gameCards.ItemWidth = Math.Max(1, Math.Floor(width / columns));
+        }
+    }
+
     void Games(bool preview = false)
     {
-        if (games != null)
+        if (gamesBody != null)
         {
             workspace.Content = gamesBody;
             return;
         }
-        games = new Window
-        {
-            Title = "Zapret  /  Игровые замеры",
-            Background = w.Background,
-            Foreground = w.Foreground,
-            FontSize = 14,
-            FontFamily = w.FontFamily,
-            Width = 745,
-            Height = 590,
-            MinWidth = 720,
-            MinHeight = 540,
-            WindowStartupLocation = WindowStartupLocation.CenterScreen
-        };
-        Dark(games);
-        games.Resources.MergedDictionaries.Add(w.Resources);
-        var body = new DockPanel { Margin = new Thickness(24) };
-        games.Content = body;
+        var body = new DockPanel();
+        gamesBody = body;
         var top = new StackPanel();
         DockPanel.SetDock(top, Dock.Top);
         body.Children.Add(top);
-        top.Children.Add(new TextBlock { Text = "Игровые замеры", FontSize = 22, FontWeight = FontWeights.SemiBold });
-        top.Children.Add(new TextBlock { Text = "Выберите процесс игры. В начале списка — приложения с окнами.", Margin = new Thickness(0, 8, 0, 12) });
-        var row = new DockPanel();
-        top.Children.Add(row);
-        watch = new Button { Content = "Начать замеры", Background = Color("#BCA6FF"), Foreground = Color("#201630"), Margin = new Thickness(10, 0, 0, 0) };
-        watch.Click += delegate
+        var header = new DockPanel();
+        top.Children.Add(header);
+        addGame = UiButton("+  Добавить игру");
+        addGame.Margin = new Thickness(0, 0, 0, 10);
+        addGame.VerticalAlignment = VerticalAlignment.Center;
+        addGame.IsEnabled = preview;
+        Primary(addGame);
+        addGame.Click += delegate
         {
-            StartMonitor();
+            AddGame();
         };
-        DockPanel.SetDock(watch, Dock.Right);
-        row.Children.Add(watch);
-        var refresh = new Button { Content = "Обновить", Margin = new Thickness(10, 0, 0, 0) };
-        refresh.Click += delegate
+        DockPanel.SetDock(addGame, Dock.Right);
+        header.Children.Add(addGame);
+        var help = UiButton("?");
+        help.ToolTip = "Помощь по библиотеке игр";
+        help.VerticalAlignment = VerticalAlignment.Center;
+        help.Margin = new Thickness(0, 0, 8, 10);
+        help.Click += delegate
         {
-            if (trace == null)
-                FillGames();
-            else
-                gameInfo.Text = "Сначала остановите замеры.";
+            Notice(w, "Как добавить игру?\nНажмите «Добавить игру» и выберите ярлык или файл EXE. Можно выбрать сразу несколько игр.\n\n" +
+                "Игра не запускается?\nОткройте её через лаунчер. Попробуйте добавить в панель ярлык, который создал лаунчер.\n\n" +
+                "Как изменить карточку?\nНажмите «•••» → «Настроить карточку». Для перемещения потяните за цветную часть.", "Библиотека игр");
         };
-        DockPanel.SetDock(refresh, Dock.Right);
-        row.Children.Add(refresh);
-        apps = new ComboBox { Tag = "Выберите игру", Padding = new Thickness(10, 8, 10, 8), MaxDropDownHeight = 330 };
-        row.Children.Add(apps);
-        top.Children.Add(new TextBlock { Text = "Адрес подключения   ·   выберите игровой сервер, если он известен", Margin = new Thickness(0, 18, 0, 8) });
-        servers = new ComboBox { Tag = "Ожидание подключений", MaxDropDownHeight = 280, Padding = new Thickness(10, 8, 10, 8) };
-        top.Children.Add(servers);
-        servers.SelectionChanged += delegate
+        DockPanel.SetDock(help, Dock.Right);
+        header.Children.Add(help);
+        var heading = Section("Игры", "Ищем игры Steam и Riot Client…");
+        gameGuide = (TextBlock)heading.Children[1];
+        header.Children.Add(heading);
+        var bar = new DockPanel { Margin = new Thickness(0, 0, 0, 8) };
+        gameBar = bar;
+        top.Children.Add(bar);
+        prevGames = UiButton("←");
+        nextGames = UiButton("→");
+        prevGames.ToolTip = "Предыдущая страница · перетащите сюда карточку для переноса";
+        nextGames.ToolTip = "Следующая страница · перетащите сюда карточку для переноса";
+        WirePageDrop(prevGames, -1);
+        WirePageDrop(nextGames, 1);
+        prevGames.Click += delegate
         {
-            lastPing.Text = "—";
-            DisplaySamples();
+            gamePage--;
+            RenderGames();
+            gameScroll.ScrollToTop();
         };
-        var state = new DockPanel { Margin = new Thickness(0, 16, 0, 6) };
-        top.Children.Add(state);
-        lastPing = new TextBlock { Text = "—", FontSize = 22, Foreground = Color("#65E1C1") };
-        DockPanel.SetDock(lastPing, Dock.Right);
-        state.Children.Add(lastPing);
-        gameSummary = new TextBlock { Text = "Замеры выключены", FontSize = 19 };
-        state.Children.Add(gameSummary);
-        gameInfo = new TextBlock { Text = "Смените режим Zapret в главном окне, чтобы сравнить результаты.", TextWrapping = TextWrapping.Wrap, MinHeight = 42 };
-        top.Children.Add(gameInfo);
-        top.Children.Add(new ContentControl { ContentTemplate = (DataTemplate)w.Resources["gameHead"], Content = "header" });
-        var hint = new TextBlock { Text = "Последние 120 проверок ICMP для выбранного адреса. P95 — задержка, которую не превысили 95% ответов. Пропуск ответа не означает потерю пакета в игре. Смена режима может прервать матч.", TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 12, 0, 0), Foreground = Color("#ACADBF") };
-        DockPanel.SetDock(hint, Dock.Bottom);
-        body.Children.Add(hint);
-        measurements = new ListBox { ItemTemplate = (DataTemplate)w.Resources["gameRow"], Background = Color("#1A1B23") };
-        body.Children.Add(measurements);
-        games.Closed += delegate
+        nextGames.Click += delegate
         {
-            EndMonitor();
-            samples.Clear();
-            seen.Clear();
-            servers.Items.Clear();
-            apps.ItemsSource = null;
-            games = null;
-            gameInfo = lastPing = gameSummary = null;
-            measurements = null;
-            watch = null;
-            apps = servers = null;
+            gamePage++;
+            RenderGames();
+            gameScroll.ScrollToTop();
         };
-        FillGames();
+        gameCount = UiText("");
+        gameCount.Margin = new Thickness(12, 0, 12, 0);
+        restoreGames = UiButton("Вернуть скрытые");
+        restoreGames.Margin = new Thickness(4, 0, 8, 0);
+        restoreGames.Click += delegate
+        {
+            hiddenGames.Clear();
+            gameSearch.Clear();
+            gamePage = 0;
+            UpdateCards();
+            gameScroll.ScrollToTop();
+        };
+        foreach (var item in new FrameworkElement[] { nextGames, gameCount, prevGames, restoreGames })
+        {
+            item.Visibility = Visibility.Collapsed;
+            DockPanel.SetDock(item, Dock.Right);
+            bar.Children.Add(item);
+        }
+        gameCount.Visibility = Visibility.Visible;
+        gameSearch = UiInput("Поиск по названию игры или лаунчера");
+        gameSearch.Template = (ControlTemplate)w.Resources["gameSearchField"];
+        gameSearch.Padding = new Thickness(10, 6, 34, 6);
+        gameSearch.IsEnabled = preview;
+        var field = new Grid { Height = 36, Margin = new Thickness(0, 0, 12, 0) };
+        field.Children.Add(gameSearch);
+        var hint = UiText("Поиск по названию или лаунчеру");
+        hint.Margin = new Thickness(12, 0, 0, 0);
+        hint.IsHitTestVisible = false;
+        hint.TextWrapping = TextWrapping.NoWrap;
+        hint.TextTrimming = TextTrimming.CharacterEllipsis;
+        field.Children.Add(hint);
+        var clear = new Button
+        {
+            Content = "✕",
+            ToolTip = "Очистить поиск (Esc)",
+            Width = 32,
+            Padding = new Thickness(0),
+            Margin = new Thickness(2),
+            HorizontalAlignment = HorizontalAlignment.Right,
+            Background = Brushes.Transparent,
+            Visibility = Visibility.Collapsed
+        };
+        clear.Click += delegate
+        {
+            gameSearch.Clear();
+            gameSearch.Focus();
+        };
+        gameSearch.PreviewKeyDown += (s, e) =>
+        {
+            if (e.Key != Key.Escape || gameSearch.Text.Length == 0)
+                return;
+            gameSearch.Clear();
+            e.Handled = true;
+        };
+        field.Children.Add(clear);
+        bar.Children.Add(field);
+        gameSearch.TextChanged += delegate
+        {
+            hint.Visibility = gameSearch.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
+            clear.Visibility = gameSearch.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
+            gamePage = 0;
+            RenderGames(true);
+            gameScroll.ScrollToTop();
+        };
+        gameNotice = UiText("");
+        gameNotice.Visibility = Visibility.Collapsed;
+        gameNotice.Margin = new Thickness(0, 0, 0, 6);
+        top.Children.Add(gameNotice);
+        emptyGames = new StackPanel
+        {
+            Visibility = Visibility.Collapsed,
+            VerticalAlignment = VerticalAlignment.Center,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            MaxWidth = 360
+        };
+        emptySymbol = UiText("", 32, "#BCA6FF");
+        emptySymbol.FontFamily = new FontFamily("Segoe MDL2 Assets");
+        emptySymbol.Margin = new Thickness(0, 0, 0, 14);
+        emptyTitle = CardTitle("");
+        emptyText = UiText("");
+        foreach (var text in new[] { emptySymbol, emptyTitle, emptyText })
+        {
+            text.TextAlignment = TextAlignment.Center;
+            emptyGames.Children.Add(text);
+        }
+        gameCards = new WrapPanel { Margin = new Thickness(-6, 0, -6, 0) };
+        gameScroll = Scroll(gameCards);
+        gameCards.SizeChanged += delegate
+        {
+            SizeGameGrid();
+        };
+        gameScroll.SizeChanged += delegate
+        {
+            SizeGameGrid();
+        };
+        searchLayers = new Grid { ClipToBounds = true };
+        leavingCards = new Grid { IsHitTestVisible = false };
+        searchLayers.Children.Add(leavingCards);
+        searchLayers.Children.Add(gameScroll);
+        searchLayers.Children.Add(emptyGames);
+        searchLayers.IsVisibleChanged += delegate
+        {
+            if (!searchLayers.IsVisible)
+                StopCardDust();
+        };
+        body.Children.Add(searchLayers);
         if (!preview)
         {
-            games.Content = null;
-            body.Margin = new Thickness(0);
-            gamesBody = body;
             workspace.Content = body;
+            ReadGames();
             return;
         }
-        apps.ItemsSource = new[] { "Game   ·   1234" };
-        apps.SelectedIndex = 0;
-        servers.Items.Add("UDP 192.0.2.1");
-        servers.SelectedIndex = 0;
-        gameSummary.Text = "ALT11";
-        lastPing.Text = "40 мс";
-        watch.Content = "Остановить";
-        measurements.Items.Add(Numbers(new List<int> { 30, 40, 50, 45, 35 }, "ALT11"));
-        measurements.Items.Add(Numbers(new List<int> { 30, 40, 50, -1, 42 }, "Без Zapret"));
-        games.Content = null;
-        body.Resources = games.Resources;
-        body.Background = w.Background;
+        PreviewGames(body);
+    }
+
+    void PreviewGames(DockPanel body)
+    {
+        string rootPath = Path.Combine(Path.GetDirectoryName(config), "Тестовая библиотека");
+        string dir = Path.Combine(rootPath, "Steam", "steamapps");
+        Directory.CreateDirectory(Path.Combine(dir, "common", "Demo"));
+        string fixture = Path.Combine(dir, "appmanifest_123.acf");
+        File.WriteAllLines(fixture, new[] { "\"appid\" \"123\"", "\"name\" \"Test game\"", "\"installdir\" \"Demo\"" });
+        var steam = SteamGame(fixture);
+        string riotDir = Path.Combine(rootPath, "Игры", "Live");
+        Directory.CreateDirectory(riotDir);
+        string riotExe = Path.Combine(riotDir, "VALORANT.exe");
+        File.WriteAllText(riotExe, "");
+        var found = new System.Collections.Generic.List<GameEntry>();
+        AddRiotInstalls(found, new[] { dir, riotDir.Replace('\\', '/'), riotDir });
+        if (found.Count != 1 || steam == null || LocalGamePath(Path.ChangeExtension(riotExe, ".cmd")))
+            throw new Exception("Discovery");
+        found.Add(steam);
+        var link = Path.Combine(rootPath, "Ярлыки", "VALORANT.lnk");
+        LoadCards(new[] { link, "1", link }, found);
+        if (libraryGames.Count != 2 || !libraryGames[0].Valorant)
+            throw new Exception("Legacy import and duplicate");
+        MoveGame(steam, 0);
+        hiddenGames.Add(steam.Key);
+        SaveGames();
+        libraryGames.Clear();
+        hiddenGames.Clear();
+        LoadCards(File.ReadAllLines(GameFile), found);
+        if (libraryGames[0] != steam || !hiddenGames.Contains(steam.Key) || libraryGames[1].Target != link)
+            throw new Exception("Saved game order");
+        TestGameLook(found, link);
+        steam.Look.Alias = "My Steam game";
+        WriteGameFile();
+        libraryGames.Clear();
+        LoadCards(File.ReadAllLines(GameFile), new GameEntry[0]);
+        if (libraryGames.Count != 1 || missingCards.Count != 1)
+            throw new Exception("Offline library");
+        libraryGames[0].Look.Tone = 1;
+        WriteGameFile();
+        libraryGames.Clear();
+        var rediscovered = SteamGame(fixture);
+        LoadCards(File.ReadAllLines(GameFile), new[] { rediscovered });
+        if (missingCards.Count != 0 || libraryGames[0] != rediscovered || rediscovered.Title != "My Steam game" ||
+            !hiddenGames.Contains(rediscovered.Key) || libraryGames[1].Look.Tone != 1)
+            throw new Exception("Restoring offline library metadata");
+        Console.WriteLine("Offline game library and metadata recovery OK");
+        hiddenGames.Clear();
+        libraryGames.Clear();
+        foreach (var name in new[] { "VALORANT", "Counter-Strike 2", "Minecraft", "Dota 2", "Rocket League", "Terraria" })
+            libraryGames.Add(new GameEntry { Name = name, Target = name, Valorant = name == "VALORANT", Folder = name == "Minecraft" || name == "VALORANT" ? null : "demo", IconChecked = true });
+        gameSearch.Text = "Steam";
+        if (gameCards.Children.Count != 4)
+            throw new Exception("Game search");
+        gameSearch.Clear();
+        for (int i = 0; i < GamePageSize; i++)
+            libraryGames.Add(new GameEntry { Name = "Demo " + i, Target = "test" + i, IconChecked = true });
+        RenderGames();
+        if (gameCards.Children.Count != GamePageSize || !nextGames.IsEnabled)
+            throw new Exception("Game page size");
+        gamePage++;
+        RenderGames();
+        if (gameCards.Children.Count != 6 || nextGames.IsEnabled)
+            throw new Exception("Last game page");
+        libraryGames.RemoveRange(6, GamePageSize);
+        RenderGames();
+        Console.WriteLine("Game discovery, migration, duplicate, order, hiding and search OK");
+        body.Resources = w.Resources;
+        var canvas = new Border { Background = w.Background, Padding = new Thickness(20), Child = gamesBody };
         System.Windows.Documents.TextElement.SetForeground(body, w.Foreground);
         System.Windows.Documents.TextElement.SetFontSize(body, 14);
-        body.Measure(new Size(725, 545));
-        body.Arrange(new Rect(0, 0, 725, 545));
-        body.UpdateLayout();
-        var image = new System.Windows.Media.Imaging.RenderTargetBitmap(725, 545, 96, 96, PixelFormats.Pbgra32);
-        image.Render(body);
+        canvas.Measure(new Size(640, 490));
+        canvas.Arrange(new Rect(0, 0, 640, 490));
+        canvas.UpdateLayout();
+        if (gameCards.ItemWidth < 220 || gameCards.ItemWidth > 310)
+            throw new Exception("Compact game grid");
+        canvas.Measure(new Size(840, 608));
+        canvas.Arrange(new Rect(0, 0, 840, 608));
+        canvas.UpdateLayout();
+        var image = new System.Windows.Media.Imaging.RenderTargetBitmap(840, 608, 96, 96, PixelFormats.Pbgra32);
+        image.Render(canvas);
         var encoder = new System.Windows.Media.Imaging.PngBitmapEncoder();
         encoder.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(image));
         using (var f = File.Create("game.png"))
             encoder.Save(f);
-        games = null;
+        if (gameCards.Children.Count != 6 || gameCards.Children[0].RenderSize.Width < 180)
+            throw new Exception("Card layout");
+        TestCardLayout(canvas);
+        libraryGames.Clear();
+        gamesBody = null;
     }
 }
-
-
-
-
-
-
-

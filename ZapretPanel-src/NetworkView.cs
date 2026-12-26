@@ -14,6 +14,19 @@ using System.Threading.Tasks;
 
 partial class PanelApp
 {
+    string MeasurementMode()
+    {
+        bool ownedRunning = owned != null && !owned.HasExited;
+        bool external, tunnel;
+        ReadMeasurementMode(ownedRunning, out external, out tunnel);
+        string mode = ownedRunning ? EngineName + " · " + Short(running) : external ? "Внешний winws" : "Без Zapret";
+        return mode + (tunnel ? " + Happ" : "");
+    }
+    string ModeTitle(string mode)
+    {
+        string key = mode.EndsWith(" + Happ") ? mode.Substring(0, mode.Length - 7) : mode;
+        return names.Contains(key) ? Short(key) + mode.Substring(key.Length) : mode;
+    }
     NetworkView networkView;
     void OpenNetwork()
     {
@@ -466,7 +479,7 @@ partial class PanelApp
                 var now = elapsed.Elapsed.TotalSeconds;
                 var stats = nic.GetIPv4Statistics();
                 var dt = now - lastTime;
-                var p = new Sample { At = DateTime.Now, Seconds = now, Rx = -1, Tx = -1, Mode = app.GameMode() };
+                var p = new Sample { At = DateTime.Now, Seconds = now, Rx = -1, Tx = -1, Mode = app.MeasurementMode() };
                 if (before != null && dt > 0 && dt < 5)
                 {
                     p.Rx = Math.Max(0, stats.BytesReceived - before.BytesReceived) * 8e-6 / dt;
@@ -477,7 +490,7 @@ partial class PanelApp
                 before = stats;
                 lastTime = now;
                 var times = await Task.WhenAll(PingTarget(gateway), PingTarget(IPAddress.Parse("1.1.1.1")));
-                if (generation != version || app.switching || app.comparing || p.Mode != app.GameMode())
+                if (generation != version || app.switching || app.comparing || p.Mode != app.MeasurementMode())
                     return;
                 p.Local = times[0];
                 p.Internet = times[1];

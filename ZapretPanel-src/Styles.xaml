@@ -58,6 +58,79 @@
       </Setter.Value>
     </Setter>
   </Style>
+  <ControlTemplate x:Key="gameSearchField" TargetType="TextBox">
+    <Border Name="outline" CornerRadius="12" Background="{TemplateBinding Background}"
+            BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1">
+      <ScrollViewer Name="PART_ContentHost" Focusable="False" HorizontalScrollBarVisibility="Hidden"
+                    VerticalScrollBarVisibility="Hidden" />
+    </Border>
+    <ControlTemplate.Triggers>
+      <Trigger Property="IsMouseOver" Value="True">
+        <Setter TargetName="outline" Property="BorderBrush" Value="#76788C" />
+      </Trigger>
+      <Trigger Property="IsKeyboardFocused" Value="True">
+        <Setter TargetName="outline" Property="BorderBrush" Value="#BCA6FF" />
+      </Trigger>
+    </ControlTemplate.Triggers>
+  </ControlTemplate>
+  <Style x:Key="gameActions" TargetType="ContextMenu">
+    <Setter Property="FontFamily" Value="Segoe UI" />
+    <Setter Property="FontSize" Value="14" />
+    <Setter Property="HasDropShadow" Value="False" />
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="ContextMenu">
+          <Border CornerRadius="14" Padding="6" Background="#1B1C25" BorderBrush="#414252" BorderThickness="1" MinWidth="232">
+            <ItemsPresenter KeyboardNavigation.DirectionalNavigation="Cycle" />
+          </Border>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+  <Style x:Key="gameAction" TargetType="MenuItem">
+    <Setter Property="Foreground" Value="#F2F1FF" />
+    <Setter Property="Cursor" Value="Hand" />
+    <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="MenuItem">
+          <StackPanel>
+            <Border Name="divider" Visibility="Collapsed" Height="1" Background="#343541" Margin="9,5" />
+            <Border Name="row" CornerRadius="8" Background="Transparent" Padding="12,10">
+              <DockPanel>
+                <Grid Width="29" VerticalAlignment="Center">
+                  <TextBlock Name="glyph" Text="{TemplateBinding Icon}" FontFamily="Segoe MDL2 Assets" FontSize="16" Foreground="#BCA6FF" />
+                  <Path Name="hiddenEye" Visibility="Collapsed" Data="M2,2 L16,16 M6,4 Q12,2 17,9 L14,12 M12,14 Q6,16 1,9 L4,6 M7,7 A3,3 0 0 0 11,11" Width="18" Height="18" HorizontalAlignment="Left" Stroke="#BCA6FF" StrokeThickness="1.35" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" />
+                </Grid>
+                <ContentPresenter ContentSource="Header" VerticalAlignment="Center" />
+              </DockPanel>
+            </Border>
+          </StackPanel>
+          <ControlTemplate.Triggers>
+            <Trigger Property="IsHighlighted" Value="True">
+              <Setter TargetName="row" Property="Background" Value="#35304D" />
+            </Trigger>
+            <Trigger Property="IsKeyboardFocused" Value="True">
+              <Setter TargetName="row" Property="Background" Value="#35304D" />
+            </Trigger>
+            <Trigger Property="Tag" Value="remove">
+              <Setter TargetName="divider" Property="Visibility" Value="Visible" />
+              <Setter TargetName="glyph" Property="Foreground" Value="#FF8E94" />
+              <Setter Property="Foreground" Value="#FF8E94" />
+            </Trigger>
+            <Trigger Property="Tag" Value="hide">
+              <Setter TargetName="divider" Property="Visibility" Value="Visible" />
+              <Setter TargetName="glyph" Property="Visibility" Value="Collapsed" />
+              <Setter TargetName="hiddenEye" Property="Visibility" Value="Visible" />
+            </Trigger>
+            <Trigger Property="IsEnabled" Value="False">
+              <Setter TargetName="row" Property="Opacity" Value=".5" />
+            </Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
   <Style TargetType="ListBoxItem">
     <Setter Property="Padding" Value="11,8" />
     <Setter Property="Template">
@@ -318,34 +391,6 @@
       <TextBlock Grid.Column="2" Text="{Binding Yt}" HorizontalAlignment="Right" Foreground="#E3E2F2" TextTrimming="CharacterEllipsis" FontSize="14" />
       <TextBlock Grid.Column="3" Text="{Binding Total}" HorizontalAlignment="Right" Foreground="#79E1C0" TextTrimming="CharacterEllipsis" FontSize="14" />
       <TextBlock Grid.Column="4" Text="{Binding Latency}" HorizontalAlignment="Right" Foreground="#E3E2F2" TextTrimming="CharacterEllipsis" FontSize="14" />
-    </Grid>
-  </DataTemplate>
-  <DataTemplate x:Key="gameHead">
-    <Grid Margin="11,6,11,9">
-      <Grid.ColumnDefinitions>
-        <ColumnDefinition Width="2.5*" />
-        <ColumnDefinition Width="1*" />
-        <ColumnDefinition Width="1*" />
-        <ColumnDefinition Width="1.2*" />
-      </Grid.ColumnDefinitions>
-      <TextBlock Grid.Column="0" Text="Режим" Foreground="#ADACC1" TextTrimming="CharacterEllipsis" FontSize="13" />
-      <TextBlock Grid.Column="1" Text="Медиана" HorizontalAlignment="Right" Foreground="#ADACC1" TextTrimming="CharacterEllipsis" FontSize="13" />
-      <TextBlock Grid.Column="2" Text="P95" HorizontalAlignment="Right" Foreground="#ADACC1" TextTrimming="CharacterEllipsis" FontSize="13" />
-      <TextBlock Grid.Column="3" Text="Без ответа" HorizontalAlignment="Right" Foreground="#ADACC1" TextTrimming="CharacterEllipsis" FontSize="13" />
-    </Grid>
-  </DataTemplate>
-  <DataTemplate x:Key="gameRow">
-    <Grid Margin="0">
-      <Grid.ColumnDefinitions>
-        <ColumnDefinition Width="2.5*" />
-        <ColumnDefinition Width="1*" />
-        <ColumnDefinition Width="1*" />
-        <ColumnDefinition Width="1.2*" />
-      </Grid.ColumnDefinitions>
-      <TextBlock Grid.Column="0" Text="{Binding Mode}" Foreground="#E3E2F2" TextTrimming="CharacterEllipsis" FontSize="14" />
-      <TextBlock Grid.Column="1" Text="{Binding Med}" HorizontalAlignment="Right" Foreground="#E3E2F2" TextTrimming="CharacterEllipsis" FontSize="14" />
-      <TextBlock Grid.Column="2" Text="{Binding High}" HorizontalAlignment="Right" Foreground="#79E1C0" TextTrimming="CharacterEllipsis" FontSize="14" />
-      <TextBlock Grid.Column="3" Text="{Binding Loss}" HorizontalAlignment="Right" Foreground="#E3E2F2" TextTrimming="CharacterEllipsis" FontSize="14" />
     </Grid>
   </DataTemplate>
   <DataTemplate x:Key="rollHead">

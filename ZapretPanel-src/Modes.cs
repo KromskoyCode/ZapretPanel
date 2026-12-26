@@ -105,11 +105,6 @@ partial class PanelApp
                 Note("Загружаем результаты прошлых тестов. Повторите запуск через несколько секунд.");
                 return;
             }
-            if (trace != null)
-            {
-                Notice(w, "Остановите игровые замеры перед автоподбором.");
-                return;
-            }
         }
         if (!happButton && owned == null && !AdminPage("home"))
             return;

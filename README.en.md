@@ -2,7 +2,7 @@
 
 [Русский](README.md) | **English**
 
-[![Release v2.1.0-beta.11](https://img.shields.io/badge/release-v2.1.0--beta.11-orange)](https://github.com/KromskoyCode/ZapretPanel/releases/tag/v2.1.0-beta.11)
+[![Release v2.1.0-beta.12](https://img.shields.io/badge/release-v2.1.0--beta.12-orange)](https://github.com/KromskoyCode/ZapretPanel/releases/tag/v2.1.0-beta.12)
 [![Downloads](https://img.shields.io/github/downloads/KromskoyCode/ZapretPanel/total)](https://github.com/KromskoyCode/ZapretPanel/releases)
 [![Stars](https://img.shields.io/github/stars/KromskoyCode/ZapretPanel?style=flat&label=stars&logo=github)](https://github.com/KromskoyCode/ZapretPanel/stargazers)
 [![CI](https://github.com/KromskoyCode/ZapretPanel/actions/workflows/ci.yml/badge.svg)](https://github.com/KromskoyCode/ZapretPanel/actions/workflows/ci.yml)
@@ -11,9 +11,11 @@
 
 **Find a Zapret profile for Discord and YouTube.** Check four services in one click and switch between Zapret and Happ from the same window.
 
-**[Download ZapretPanel 2.1 Beta 11 for Windows x64](https://github.com/KromskoyCode/ZapretPanel/releases/download/v2.1.0-beta.11/ZapretPanel-v2.1.0-beta.11-Windows-x64.zip)** · [Verify SHA-256](https://github.com/KromskoyCode/ZapretPanel/releases/download/v2.1.0-beta.11/SHA256SUMS.txt)
+**[Download ZapretPanel 2.1 Beta 12 for Windows x64](https://github.com/KromskoyCode/ZapretPanel/releases/download/v2.1.0-beta.12/ZapretPanel-v2.1.0-beta.12-Windows-x64.zip)** · [Verify SHA-256](https://github.com/KromskoyCode/ZapretPanel/releases/download/v2.1.0-beta.12/SHA256SUMS.txt)
 
 Windows 10 and 11 x64 · .NET Framework 4.8 · Unsigned beta build
+
+SHA-256 · `1ea1498eedf498344f12305afa9834d1a55103dba55d21a1cf9b1023a964cf05`
 
 [![17-second tour of profile selection, service checks, Smart Link and speed testing](docs/screenshots/tour.en.gif)](#screenshots)
 
@@ -43,7 +45,11 @@ Auto selection is available when Happ is off. Checks are sent directly, without 
 
 ## What's new
 
-**Beta 11 · Performance and stability.** Background checks allocate less temporary memory. Reopening AI DNS no longer leaves hidden windows in memory. [Release notes](https://github.com/KromskoyCode/ZapretPanel/releases/tag/v2.1.0-beta.11).
+**Beta 12 · Game library.** Open **Игры** to launch games from one place. ZapretPanel looks for Steam games and Riot Client shortcuts. Use **Добавить игру** to add an EXE or shortcut. Drag cards to reorder them, or open **••• → Настроить карточку** to change a title, cover or icon.
+
+The library replaces per-game network checks. For match latency, use the game’s own stats. Automatic profile changes can now interrupt a match. Choose **Предложить замену** in **Умная связь** to confirm changes yourself.
+
+[Release notes](https://github.com/KromskoyCode/ZapretPanel/releases/tag/v2.1.0-beta.12) · [Search animation](docs/screenshots/game-search.gif) · [Game library guide in Russian](docs/guide.md#игры)
 
 **Network status and speed test.** Open **Состояние сети → Обзор** and click **Проверить скорость** to measure download, upload and latency. Each test uses about 11 MB. Cloudflare sees your connection’s IP address. The last 10 results stay on your computer. [How the test works (Russian)](docs/guide.md#проверка-скорости).
 
@@ -55,11 +61,15 @@ Choose **Автоподбор** (automatic selection), start **Zapret**, then op
 
 <img src="docs/screenshots/smart-link.png" width="378" alt="Smart Link recovery modes">
 
-In Beta 7–9, run the panel without administrator privileges. Under **Настройки → Обновления**, enable automatic installation and beta releases, click **Проверить**, then restart the panel after installation. For older versions, download the full ZIP.
+In Beta 7–11, run the panel without administrator privileges. Under **Настройки → Обновления**, enable automatic installation and beta releases, click **Проверить**, then restart the panel after installation. For older versions, download the full ZIP.
 
 ## Screenshots
 
 Open a screenshot at full size to see the details. All readings are examples.
+
+| Game library | Card editor |
+| --- | --- |
+| ![Game library](docs/screenshots/game.png) | ![Card editor](docs/screenshots/game-editor.png) |
 
 | Service checks | Light theme |
 | --- | --- |
@@ -73,7 +83,7 @@ Open a screenshot at full size to see the details. All readings are examples.
 | --- | --- |
 | ![Automatic startup](docs/screenshots/startup.png) | ![Appearance](docs/screenshots/preferences.png) |
 
-More screens: [Profile history](docs/screenshots/profiles.png) · [AI DNS](docs/screenshots/ai.png) · [Games](docs/screenshots/game.png) · [Diagnostics](docs/screenshots/health.png) · [Profile comparison](docs/screenshots/ranking.png) · [Auto selection](docs/screenshots/auto.png)
+More screens: [Profile history](docs/screenshots/profiles.png) · [AI DNS](docs/screenshots/ai.png) · [Diagnostics](docs/screenshots/health.png) · [Profile comparison](docs/screenshots/ranking.png) · [Auto selection](docs/screenshots/auto.png)
 
 [Download the offline demo from Beta 5](https://github.com/KromskoyCode/ZapretPanel/releases/download/v2.1.0-beta.5/ZapretPanel-v2.1.0-beta.5-demo.html). Open the HTML file in a browser to try profile search and theme switching without changing system settings.
 

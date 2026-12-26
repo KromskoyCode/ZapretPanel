@@ -133,7 +133,6 @@ partial class PanelApp
             if (owned == null)
                 power.CommandParameter = AutoStartProfile ? "Автоподбор" : Short(Selected ?? "general");
         };
-        monitor.Tick += async delegate { await MeasureGame(); };
         Interaction();
         Shell();
         Btn("settings").Click += delegate
@@ -145,11 +144,6 @@ partial class PanelApp
         {
             if (!Btn("compare").IsEnabled)
                 return;
-            if (trace != null)
-            {
-                Notice(w, "Остановите игровые замеры перед сравнением профилей.");
-                return;
-            }
             CompareWindow();
         };
         Btn("happ").Click += delegate
@@ -665,8 +659,6 @@ partial class PanelApp
             closed = true;
             if (networkView != null)
                 networkView.Close();
-            if (games != null)
-                games.Close();
             timer.Stop();
             tray.Dispose();
             menu.Dispose();
@@ -858,6 +850,7 @@ partial class PanelApp
                                 if (panel.page != id)
                                     throw new Exception("Failed to open " + id);
                             }
+                            await panel.TestGameSearch();
                             panel.Navigate("preferences");
                             panel.w.UpdateLayout();
                             await panel.TestSettingsLayout();
@@ -963,9 +956,7 @@ partial class PanelApp
         Cleanup();
         if (File.Exists(oldReport) || !File.Exists(keep))
             throw new Exception("Retention failed");
-        if (!Numbers(new List<int> { -1, 4, 8, 12 }).ToString().Contains("1/4"))
-            throw new Exception("Statistics failed");
-        Console.WriteLine("Retention and ICMP statistics OK");
+        Console.WriteLine("Report retention OK");
         File.WriteAllText(oldReport, "Different CSV header");
         var reports = Reports();
         if (reports.Count != 1 || DeleteReports(reports) != 1 || Reports().Count != 0 ||

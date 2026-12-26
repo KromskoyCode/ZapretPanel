@@ -14,6 +14,28 @@ using System.Net.NetworkInformation;
 
 partial class PanelApp
 {
+    DateTime nextCleanup;
+    void Cleanup()
+    {
+        var now = DateTime.UtcNow;
+        if (now < nextCleanup)
+            return;
+        nextCleanup = now.AddMinutes(10);
+        try
+        {
+            DateTime cutoff = now.AddHours(-48);
+            DeleteReports(Reports(cutoff));
+            if (reportCache.RemoveAll(r => r.Utc <= cutoff) > 0)
+            {
+                UpdateSuggestions();
+                UpdatePlan();
+                if (!archive)
+                    ShowRecords();
+            }
+        }
+        catch (IOException) { }
+        catch (UnauthorizedAccessException) { }
+    }
     bool comparing;
     CancellationTokenSource cancellation;
     Window dialog;
@@ -282,7 +304,7 @@ partial class PanelApp
         {
             var files = Reports();
             if (files.Count > 0 && Notice(dialog,
-             "Удалить все сохранённые отчёты сравнения профилей? Файлов — " + files.Count + ".\n\nВосстановить их из панели нельзя. История service.bat и игровые замеры сохранятся.",
+             "Удалить все сохранённые отчёты сравнения профилей? Файлов — " + files.Count + ".\n\nВосстановить их из панели нельзя. История service.bat сохранится.",
              "Очистка отчётов", "Удалить отчёты") == false)
                 return;
             int count = DeleteReports(files);

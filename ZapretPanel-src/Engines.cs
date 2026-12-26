@@ -153,7 +153,7 @@ partial class PanelApp
         DockPanel.SetDock(caption, Dock.Right);
         row.Children.Add(caption);
         row.Children.Add(pick);
-        var info = UiText("Смена ядра доступна после остановки Zapret и игровых замеров. У каждого ядра свои профили и история.");
+        var info = UiText("Смена ядра доступна после остановки Zapret. У каждого ядра свои профили и история.");
         box.Children.Add(info);
         pick.SelectionChanged += delegate
         {
@@ -162,7 +162,7 @@ partial class PanelApp
         };
         apply.Click += async delegate
         {
-            if (owned != null || switching || trace != null || comparing || recovering || aiBusy || changingEngine)
+            if (owned != null || switching || comparing || recovering || aiBusy || changingEngine)
             {
                 info.Text = "Остановите Zapret и дождитесь завершения активных операций.";
                 return;

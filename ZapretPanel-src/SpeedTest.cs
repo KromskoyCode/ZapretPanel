@@ -483,7 +483,7 @@ partial class PanelApp
             bool complete = false;
             try
             {
-                string mode = app.GameMode();
+                string mode = app.MeasurementMode();
                 double current = 0;
                 string previous = "";
                 timer.Tick += delegate
@@ -503,7 +503,7 @@ partial class PanelApp
                 stop.CancelAfter(45000);
                 var result = await Task.Run(() => test.Run());
                 stop.Token.ThrowIfCancellationRequested();
-                if (!CanRunSpeed() || mode != app.GameMode())
+                if (!CanRunSpeed() || mode != app.MeasurementMode())
                 {
                     speedNote.Text = "Режим изменился. Повторите замер.";
                     return;
