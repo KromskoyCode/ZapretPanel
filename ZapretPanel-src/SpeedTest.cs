@@ -17,11 +17,26 @@ partial class PanelApp
     // One HTTPS stream per direction. Count only complete, acknowledged transfers.
     class SpeedTest
     {
-        const string Server = "https://speed.cloudflare.com";
+        volatile bool backup;
+        public string Provider
+        {
+            get
+            {
+                return backup ? "Cloudflare" : "HOSTKEY · Москва";
+            }
+        }
+        string Server
+        {
+            get
+            {
+                return backup ? "https://speed.cloudflare.com" : "https://spd-rudp.hostkey.ru";
+            }
+        }
+        const int HostKeyMiB = 10;
         const int DownloadBytes = 10000000, UploadBytes = 1000000;
         public class Result
         {
-            public string When, Mode;
+            public string When, Mode, Provider;
             public double Down, Up;
             public int Idle, Loaded, Jitter;
         }
@@ -43,12 +58,13 @@ partial class PanelApp
         {
             cancel.ThrowIfCancellationRequested();
             bool probe = bytes == 0;
-            string url = upload ? "/__up" : "/__down?bytes=" + bytes;
+            string url = !backup ? (upload || probe ? "/empty" : "/garbage?ckSize=" + HostKeyMiB) :
+                upload ? "/__up" : "/__down?bytes=" + bytes;
             var request = (HttpWebRequest)WebRequest.Create(Server + url);
             request.UserAgent = "ZapretPanel/2.1";
             request.ConnectionGroupName = group + (probe ? "-timing" : "");
             request.AllowAutoRedirect = false;
-            request.Timeout = request.ReadWriteTimeout = 20000;
+            request.Timeout = request.ReadWriteTimeout = probe ? 5000 : 20000;
             request.CachePolicy = new System.Net.Cache.RequestCachePolicy(System.Net.Cache.RequestCacheLevel.NoCacheNoStore);
             var buffer = new byte[65536];
             using (cancel.Register(request.Abort))
@@ -73,7 +89,9 @@ partial class PanelApp
                 }
                 using (var response = (HttpWebResponse)request.GetResponse())
                 {
-                    if (response.StatusCode != HttpStatusCode.OK || (response.ContentType ?? "").StartsWith("text/html", StringComparison.OrdinalIgnoreCase))
+                    bool expectEmpty = !backup && (probe || upload);
+                    if (response.StatusCode != HttpStatusCode.OK ||
+                        (!expectEmpty && (response.ContentType ?? "").StartsWith("text/html", StringComparison.OrdinalIgnoreCase)))
                         throw new InvalidDataException();
                     using (var stream = response.GetResponseStream())
                     {
@@ -81,7 +99,7 @@ partial class PanelApp
                         while ((count = stream.Read(buffer, 0, buffer.Length)) > 0)
                         {
                             received += count;
-                            if (received > (upload ? 65536 : bytes))
+                            if (expectEmpty || received > (upload ? 65536 : bytes))
                                 throw new InvalidDataException();
                             if (!upload && !probe)
                                 Live = (float)Rate(received, timer.Elapsed.TotalSeconds);
@@ -106,7 +124,8 @@ partial class PanelApp
         {
             Live = 0;
             Phase = upload ? "Отправка" : "Скачивание";
-            var transfer = Task.Run(() => Transfer(upload ? UploadBytes : DownloadBytes, upload));
+            int bytes = upload ? UploadBytes : (backup ? DownloadBytes : HostKeyMiB * 1048576);
+            var transfer = Task.Run(() => Transfer(bytes, upload));
             // Discard timing requests which finish after the transfer.
             for (int i = 0; i < 10 && !transfer.IsCompleted; i++)
             {
@@ -126,11 +145,34 @@ partial class PanelApp
                     break;
                 }
                 catch (IOException) { break; }
+                catch (InvalidDataException) { break; }
+                catch (OperationCanceledException) { break; }
             }
             return await transfer.ConfigureAwait(false);
         }
 
         public async Task<Result> Run()
+        {
+            try
+            {
+                return await RunOnce().ConfigureAwait(false);
+            }
+            catch (WebException error)
+            {
+                if (error.Response != null)
+                    error.Response.Close();
+            }
+            catch (IOException) { }
+            catch (InvalidDataException) { }
+
+            cancel.ThrowIfCancellationRequested();
+            Live = 0;
+            Phase = "Подключаем резервный сервер…";
+            backup = true;
+            return await RunOnce().ConfigureAwait(false);
+        }
+
+        async Task<Result> RunOnce()
         {
             try
             {
@@ -143,7 +185,7 @@ partial class PanelApp
                 double jitter = 0;
                 for (int i = 1; i < idle.Count; i++)
                     jitter += Math.Abs(idle[i] - idle[i - 1]);
-                var result = new Result { Idle = Median(idle), Jitter = (int)Math.Round(jitter / (idle.Count - 1)) };
+                var result = new Result { Provider = Provider, Idle = Median(idle), Jitter = (int)Math.Round(jitter / (idle.Count - 1)) };
                 result.Down = await Measure(false, loaded).ConfigureAwait(false);
                 result.Up = await Measure(true, loaded).ConfigureAwait(false);
                 result.Loaded = Median(loaded);
@@ -165,9 +207,14 @@ partial class PanelApp
             var stopped = new SpeedTest(new CancellationToken(true));
             try
             {
-                stopped.Transfer(0, false);
+                stopped.Run().GetAwaiter().GetResult();
             }
-            catch (OperationCanceledException) { return; }
+            catch (OperationCanceledException)
+            {
+                if (!stopped.backup)
+                    return;
+                throw new Exception("Cancelled measurement switched providers");
+            }
             throw new Exception("Cancelled measurement started");
         }
     }
@@ -179,6 +226,7 @@ partial class PanelApp
         readonly DockPanel speedHistory = new DockPanel();
         readonly Grid speedPage = new Grid { Visibility = Visibility.Collapsed, Margin = new Thickness(0, 12, 0, 0) };
         readonly TextBlock speedNote = UiText("Для точного замера приостановите загрузки и закройте видео.", 14, "#F6F6FC");
+        readonly TextBlock speedProvider = UiText("    ·    HOSTKEY · Москва");
         readonly TextBlock phase = UiText("Мбит/с");
         readonly TextBlock reading = UiText("—", 34, "#79EBC8");
         readonly TextBlock[] speedValues = new TextBlock[5];
@@ -268,14 +316,14 @@ partial class PanelApp
                 cell.Children.Add(speedValues[i]);
                 (i < 2 ? speeds : delays).Children.Add(cell);
             }
-            speedValues[2].ToolTip = "Время ответа Cloudflare по HTTPS без тестовой нагрузки.";
+            speedValues[2].ToolTip = "Время ответа сервера по HTTPS без тестовой нагрузки.";
             speedValues[3].ToolTip = "Время ответа во время передачи данных. Прочерк означает, что замер не успел завершиться.";
             speedValues[4].ToolTip = "Средняя разница между соседними замерами задержки.";
             right.Children.Add(speeds);
             right.Children.Add(delays);
             speedNote.Margin = new Thickness(0, 12, 0, 6);
             right.Children.Add(speedNote);
-            right.Children.Add(UiText("Около 11 МБ за тест. Cloudflare увидит IP подключения."));
+            right.Children.Add(UiText("До 23 МБ. Сервер видит ваш IP. Резерв — Cloudflare."));
             var header = new DockPanel { Margin = new Thickness(0, 0, 0, 6) };
             historyButton.MinHeight = 30;
             historyButton.Margin = new Thickness(0);
@@ -290,7 +338,7 @@ partial class PanelApp
             heading.FontWeight = FontWeights.SemiBold;
             DockPanel.SetDock(heading, Dock.Left);
             header.Children.Add(heading);
-            header.Children.Add(UiText("    ·    speed.cloudflare.com"));
+            header.Children.Add(speedProvider);
             var panel = new DockPanel();
             DockPanel.SetDock(header, Dock.Top);
             panel.Children.Add(header);
@@ -410,10 +458,11 @@ partial class PanelApp
                     DockPanel.SetDock(text, Dock.Right);
                     row.Children.Add(text);
                 }
-                var mode = UiText(r.Mode, 13, "#BCA6FF");
+                string label = r.Mode + " · " + (r.Provider ?? "Cloudflare");
+                var mode = UiText(label, 13, "#BCA6FF");
                 mode.TextWrapping = TextWrapping.NoWrap;
                 mode.TextTrimming = TextTrimming.CharacterEllipsis;
-                mode.ToolTip = r.Mode;
+                mode.ToolTip = label;
                 row.Children.Add(mode);
                 historyRows.Children.Add(row);
             }
@@ -479,6 +528,7 @@ partial class PanelApp
             foreach (var value in speedValues)
                 value.Text = "—";
             var test = new SpeedTest(stop.Token);
+            speedProvider.Text = "    ·    " + test.Provider;
             var clock = Stopwatch.StartNew();
             bool complete = false;
             try
@@ -490,6 +540,7 @@ partial class PanelApp
                 {
                     if (!CanRunSpeed())
                         stop.Cancel();
+                    speedProvider.Text = "    ·    " + test.Provider;
                     speedNote.Text = test.Phase + "   ·   " + (int)clock.Elapsed.TotalSeconds + " с";
                     if (previous != test.Phase)
                     {
@@ -522,12 +573,13 @@ partial class PanelApp
                 if (response != null)
                     response.Close();
                 speedNote.Text = stop.IsCancellationRequested ? (clock.Elapsed.TotalSeconds >= 45 ? "Время проверки истекло." : "Проверка остановлена.") :
-                    response != null ? "Cloudflare отклонил запрос (HTTP " + statusCode + "). Повторите позже." :
-                    "Не удалось завершить тест. Проверьте соединение и доступность Cloudflare.";
+                    response != null ? test.Provider + " отклонил запрос (HTTP " + statusCode + "). Повторите позже." :
+                    "Не удалось завершить тест. Проверьте соединение или повторите позже.";
             }
             finally
             {
                 timer.Stop();
+                speedProvider.Text = "    ·    " + test.Provider;
                 historyButton.IsEnabled = true;
                 activeTest = null;
                 stop.Dispose();

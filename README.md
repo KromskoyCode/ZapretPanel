@@ -2,7 +2,7 @@
 
 [Русский](README.md) | [English](README.en.md)
 
-[![Release v2.1.0-beta.13](https://img.shields.io/badge/release-v2.1.0--beta.13-orange)](https://github.com/KromskoyCode/ZapretPanel/releases/tag/v2.1.0-beta.13)
+[![Release v2.1.0-beta.14](https://img.shields.io/badge/release-v2.1.0--beta.14-orange)](https://github.com/KromskoyCode/ZapretPanel/releases/tag/v2.1.0-beta.14)
 [![Downloads](https://badgen.net/github/assets-dl/KromskoyCode/ZapretPanel/total)](https://github.com/KromskoyCode/ZapretPanel/releases)
 [![Stars](https://badgen.net/github/stars/KromskoyCode/ZapretPanel)](https://github.com/KromskoyCode/ZapretPanel/stargazers)
 [![CI](https://github.com/KromskoyCode/ZapretPanel/actions/workflows/ci.yml/badge.svg)](https://github.com/KromskoyCode/ZapretPanel/actions/workflows/ci.yml)
@@ -11,11 +11,11 @@
 
 **Подберите профиль Zapret для Discord и YouTube.** Проверяйте четыре сервиса одним нажатием и переключайтесь между Zapret и Happ в одном окне.
 
-**[Скачать ZapretPanel 2.1 Beta 13 для Windows x64](https://github.com/KromskoyCode/ZapretPanel/releases/download/v2.1.0-beta.13/ZapretPanel-v2.1.0-beta.13-Windows-x64.zip)** · [Проверить SHA-256](https://github.com/KromskoyCode/ZapretPanel/releases/download/v2.1.0-beta.13/SHA256SUMS.txt)
+**[Скачать ZapretPanel 2.1 Beta 14 для Windows x64](https://github.com/KromskoyCode/ZapretPanel/releases/download/v2.1.0-beta.14/ZapretPanel-v2.1.0-beta.14-Windows-x64.zip)** · [Проверить SHA-256](https://github.com/KromskoyCode/ZapretPanel/releases/download/v2.1.0-beta.14/SHA256SUMS.txt)
 
 Windows 10 и 11 x64 · .NET Framework 4.8 · Бета-версия без цифровой подписи
 
-SHA-256 · `813360f87c17ee064758a44693603c89962881bac4d63919607360e0d5b33276`
+SHA-256 · `6ca828178a71db84617aa8980a3c54392500d3212526523f4cceea98fcf03a1f`
 
 [![Обзор за 17 секунд — автоподбор, проверка сервисов, Умная связь и проверка скорости](docs/screenshots/tour.gif)](#скриншоты)
 
@@ -49,9 +49,9 @@ SHA-256 · `813360f87c17ee064758a44693603c89962881bac4d63919607360e0d5b33276`
 
 Щёлкните правой кнопкой по значку в трее, чтобы проверить Discord и YouTube, открыть сравнение профилей или завершить игровой режим. Управление Zapret и Happ доступно в меню **···**.
 
-[Подробнее о релизе](https://github.com/KromskoyCode/ZapretPanel/releases/tag/v2.1.0-beta.13) · [Анимация поиска](docs/screenshots/game-search.gif) · [Как пользоваться библиотекой](docs/guide.md#игры)
+[Подробнее о релизе](https://github.com/KromskoyCode/ZapretPanel/releases/tag/v2.1.0-beta.14) · [Анимация поиска](docs/screenshots/game-search.gif) · [Как пользоваться библиотекой](docs/guide.md#игры)
 
-**Состояние сети и проверка скорости.** Откройте **Состояние сети → Обзор** и нажмите **Проверить скорость**. Панель измерит скорость скачивания и отправки, задержку и её колебания. Один тест расходует около 11 МБ. Cloudflare видит IP подключения. Последние 10 результатов хранятся на компьютере. [Как работает проверка](docs/guide.md#проверка-скорости).
+**Состояние сети и проверка скорости.** Откройте **Состояние сети → Обзор** и нажмите **Проверить скорость**. Панель измерит скорость скачивания и отправки, задержку и её колебания. Если HOSTKEY (Москва) недоступен, панель повторяет замер через Cloudflare. Каждый задействованный сервер видит IP подключения. Тест расходует около 11,5 МБ, с повтором — до 23 МБ. Последние 10 результатов хранятся на компьютере. [Как работает проверка](docs/guide.md#проверка-скорости).
 
 На вкладке **Подробно** собраны графики задержки и трафика. На главной переключатель «Вручную» и «Автоподбор» теперь учитывает цвет акцента в обеих темах.
 
