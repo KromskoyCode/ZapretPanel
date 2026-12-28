@@ -1,6 +1,7 @@
 ﻿using System;
 using System.IO;
 using System.Linq;
+using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
@@ -97,13 +98,54 @@ partial class PanelApp
         catch (Exception e) { System.Diagnostics.Debug.WriteLine(e.Message); return null; }
     }
 
-    void LoadArtwork(GameEntry game)
+    readonly System.Threading.SemaphoreSlim artworkWorkers = new System.Threading.SemaphoreSlim(2);
+    bool editingGameCard;
+
+    Task LoadArtwork(GameEntry game)
     {
-        if (game.ArtworkLoaded)
-            return;
-        game.ArtworkLoaded = true;
-        game.Cover = ReadArtwork(game.Look.Cover, true);
-        game.Badge = ReadArtwork(game.Look.Badge, false);
+        if (game.ArtworkLoaded || (game.IconChecked && game.Look.Cover == "" && game.Look.Badge == ""))
+            return Task.FromResult(true);
+        return game.ArtworkTask ?? (game.ArtworkTask = DecodeArtwork(game));
+    }
+
+    async Task DecodeArtwork(GameEntry game)
+    {
+        int revision = game.ArtworkRevision;
+        string cover = game.Look.Cover, badge = game.Look.Badge, target = game.Target;
+        bool readIcon = !game.IconChecked, steamGame = game.Folder != null;
+        await artworkWorkers.WaitAsync();
+        try
+        {
+            if (revision != game.ArtworkRevision || closed)
+                return;
+            var pictures = await Task.Run(() => Tuple.Create(ReadArtwork(cover, true), ReadArtwork(badge, false),
+                readIcon ? ReadGameIcon(target, steamGame) : null));
+            if (revision != game.ArtworkRevision || closed)
+                return;
+            game.Cover = pictures.Item1;
+            game.Badge = pictures.Item2;
+            if (readIcon)
+            {
+                game.Icon = pictures.Item3;
+                game.IconChecked = true;
+            }
+            game.ArtworkLoaded = true;
+        }
+        finally
+        {
+            if (revision == game.ArtworkRevision)
+                game.ArtworkTask = null;
+            artworkWorkers.Release();
+        }
+    }
+
+    static void ReleaseArtwork(GameEntry game)
+    {
+        ++game.ArtworkRevision;
+        game.ArtworkTask = null;
+        game.Cover = game.Badge = null;
+        game.Icon = null;
+        game.ArtworkLoaded = game.IconChecked = false;
     }
 
     string StoreArtwork(BitmapSource image)
@@ -158,7 +200,6 @@ partial class PanelApp
 
     GameEntry CardDraft(GameEntry game)
     {
-        LoadArtwork(game);
         return new GameEntry
         {
             Name = game.Name,
@@ -281,21 +322,29 @@ partial class PanelApp
             };
             palette.Children.Add(swatch);
         }
-        Action<bool> choose = isCover =>
+        Action<bool> choose = async isCover =>
         {
             var dialog = new OpenFileDialog { Title = isCover ? "Выберите обложку" : "Выберите иконку", Filter = "Изображения|*.png;*.jpg;*.jpeg;*.ico" };
             if (dialog.ShowDialog(box) != true)
                 return;
+            layout.IsEnabled = false;
             try
             {
-                var image = CardImage(dialog.FileName, isCover);
+                var image = await Task.Run(() => CardImage(dialog.FileName, isCover));
+                if (!box.IsVisible)
+                    return;
                 if (isCover)
                     draft.Cover = image;
                 else
                     draft.Badge = image;
                 refresh();
             }
-            catch (Exception ex) { Notice(box, "Выберите другой файл. " + ex.Message, "Не удалось открыть изображение"); }
+            catch (Exception ex)
+            {
+                if (box.IsVisible)
+                    Notice(box, "Выберите другой файл. " + ex.Message, "Не удалось открыть изображение");
+            }
+            finally { layout.IsEnabled = true; }
         };
         cover.Click += delegate
         {
@@ -378,7 +427,8 @@ partial class PanelApp
         if (game.Title != "Моя игра" || game.Target != target || game.Look.Tone != 3 || game.Look.Pattern != 2 ||
             game.Cover != null || game.Badge != null)
             throw new Exception("Appearance round trip");
-        LoadArtwork(game);
+        game.Cover = ReadArtwork(game.Look.Cover, true);
+        game.Badge = ReadArtwork(game.Look.Badge, false);
         if (game.Cover == null || game.Badge == null || game.Cover.PixelWidth > 720 || game.Cover.PixelHeight > 360 ||
             game.Badge.PixelWidth > 96 || game.Badge.PixelHeight > 96)
             throw new Exception("Artwork sizing");
@@ -388,14 +438,24 @@ partial class PanelApp
         Console.WriteLine("Game artwork, title, storage, thumbnail sizing and reset OK");
     }
 
-    void EditGameCard(GameEntry game)
+    async void EditGameCard(GameEntry game)
     {
-        var box = GameEditor(game);
-        box.Owner = w;
-        if (box.ShowDialog() == true)
+        if (editingGameCard)
+            return;
+        editingGameCard = true;
+        try
         {
-            GameMessage("");
-            RenderGames();
+            await LoadArtwork(game);
+            if (closed || gameArtworkReleased || !gamesBody.IsVisible || !libraryGames.Contains(game))
+                return;
+            var box = GameEditor(game);
+            box.Owner = w;
+            if (box.ShowDialog() == true)
+            {
+                GameMessage("");
+                RenderGames();
+            }
         }
+        finally { editingGameCard = false; }
     }
 }

@@ -44,7 +44,7 @@ partial class PanelApp
     bool CanMeasureQuality()
     {
         return page == "home" && w.IsVisible && w.WindowState != WindowState.Minimized &&
-            !closed && !switching && !changingEngine && !recovering && !comparing && current != null;
+            !closed && !GameQuiet && !switching && !changingEngine && !recovering && !comparing && current != null && current.Route;
     }
 
     // Use the regular status poll. Never start a second probe while the first is pending.

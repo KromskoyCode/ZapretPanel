@@ -253,7 +253,8 @@ partial class PanelApp
                 Stop();
                 string msg = "Обнаружен Happ/Xray. Панель остановила свой Zapret.";
                 Notify(msg, Feedback.Warning);
-                tray.ShowBalloonTip(3500, "Zapret", msg, Forms.ToolTipIcon.Info);
+                if (!GameQuiet)
+                    tray.ShowBalloonTip(3500, "Zapret", msg, Forms.ToolTipIcon.Info);
             }
             catch (Exception ex) { Note(ex.Message); }
         }
@@ -314,6 +315,7 @@ partial class PanelApp
             status = "Проверка сети";
         if (tray.Text != "Zapret  ·  " + status)
             tray.Text = "Zapret  ·  " + status;
+        trayStatus = status;
         profiles.IsEnabled = !switching;
         Btn("rename").IsEnabled = !switching;
         Btn("settings").IsEnabled = !locked;
@@ -321,6 +323,8 @@ partial class PanelApp
         PaintSmartLink(locked);
         Btn("compare").IsEnabled = !locked && !readingReports;
         undo.IsEnabled = hide.IsEnabled = !switching;
+        if (quickTray != null && quickTray.IsVisible)
+            PaintTrayPanel();
     }
     void TestControls()
     {

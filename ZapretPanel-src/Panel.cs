@@ -474,6 +474,8 @@ partial class PanelApp
     }
     async void Update()
     {
+        if (Gaming && DateTimeOffset.UtcNow >= gameUntil)
+            EndGameSession(false);
         Schedule();
         if (changingEngine || switching || comparing || recovering || closed)
             return;
@@ -488,6 +490,13 @@ partial class PanelApp
             string before = CurrentNetwork;
             TrackNetwork(state);
             current = state;
+            if (!GameQuiet && state.Route)
+            {
+                if (servicesDeferred)
+                    RefreshServices();
+                if (resumeGameUpdates != null)
+                    resumeGameUpdates();
+            }
             SampleQuality();
             if (before != CurrentNetwork)
                 UpdatePlan();
@@ -514,7 +523,7 @@ partial class PanelApp
             owned.Dispose();
             owned = null;
             Notify(reason, Feedback.Failure);
-            if (!w.IsVisible)
+            if (!w.IsVisible && !GameQuiet)
                 tray.ShowBalloonTip(4000, "Zapret", reason, Forms.ToolTipIcon.Warning);
         }
         Modes();
@@ -529,6 +538,7 @@ partial class PanelApp
     }
     void Show()
     {
+        HideTrayPanel();
         bool cancelled = loginPending && !cancelLogin;
         cancelLogin = true;
         w.Show();
@@ -554,6 +564,7 @@ partial class PanelApp
                 Navigate("home");
             Toggle();
         });
+        toggle.Tag = "\uE768";
         menu.Items.Add("Выход", null, delegate
         {
             quitting = true;
@@ -564,61 +575,46 @@ partial class PanelApp
             if (aiBox != null)
                 Navigate("home");
             Switch(true);
-        });
+        })
+        {
+            Tag = "\uE839"
+        };
         menu.Items.Insert(2, happMenu);
-        var quick = new Forms.ToolStripMenuItem("Избранные профили");
+        var quick = new Forms.ToolStripMenuItem("Избранные профили") { Name = "favoriteProfiles" };
         menu.Items.Insert(3, quick);
         menu.Items.Insert(4, new Forms.ToolStripMenuItem("Состояние сети", null, delegate
         {
             Show();
             Navigate("network");
-        }));
+        })
+        {
+            Tag = "\uE968"
+        });
         menu.Items.Insert(5, new Forms.ToolStripMenuItem("Настройки Happ", null, delegate
         {
             Show();
             Navigate("preferences");
             SettingsWindow();
-        }));
+        })
+        {
+            Tag = "\uE713"
+        });
         menu.Items.Insert(5, new Forms.ToolStripMenuItem("AI DNS и диагностика", null, delegate
         {
             Show();
             Navigate("ai");
-        }));
+        })
+        {
+            Tag = "\uE9D9"
+        });
+        SetupGameSession(menu);
         menu.Opening += delegate
         {
             if (!comparing)
                 Update();
-            while (quick.DropDownItems.Count > 0)
-            {
-                var old = quick.DropDownItems[0];
-                quick.DropDownItems.RemoveAt(0);
-                old.Dispose();
-            }
-            foreach (string key in names.Where(n => favorites.Contains(n)))
-            {
-                var profile = key;
-                var pick = new Forms.ToolStripMenuItem(Short(profile).Replace("&", "&&"));
-                pick.Checked = Selected == profile;
-                pick.Click += delegate
-                {
-                    if (comparing || switching || recovering || aiBusy || dialog != null)
-                        return;
-                    profiles.SelectedIndex = ProfileIndex(profile);
-                    Reveal();
-                    Show();
-                    if (Selected != profile)
-                        return;
-                    Note(AutoStartProfile ? "Ручной профиль  ·  " + Short(profile) + ". Автоподбор включён." : "Выбран профиль " + Short(profile) + ". Применится при следующем запуске.");
-                };
-                quick.DropDownItems.Add(pick);
-            }
-            quick.Enabled = quick.DropDownItems.Count > 0 && !switching && !comparing && dialog == null;
+            RefreshTrayFavorites(quick);
         };
-        tray.ContextMenuStrip = menu;
-        tray.DoubleClick += delegate
-        {
-            Show();
-        };
+        AttachTrayPanel(menu);
         w.Closing += (s, e) =>
         {
             if (changingEngine || switching || aiBusy || recovering)
@@ -640,7 +636,8 @@ partial class PanelApp
             {
                 e.Cancel = true;
                 w.Hide();
-                tray.ShowBalloonTip(2000, "Zapret", "Панель доступна в трее. Двойной щелчок открывает окно.", Forms.ToolTipIcon.Info);
+                if (!GameQuiet)
+                    tray.ShowBalloonTip(2000, "Zapret", "Панель доступна в трее. Двойной щелчок открывает окно.", Forms.ToolTipIcon.Info);
                 return;
             }
             if (policy != null)
@@ -660,12 +657,22 @@ partial class PanelApp
             if (networkView != null)
                 networkView.Close();
             timer.Stop();
+            gameTimer.Stop();
+            gameArtworkTimer.Stop();
+            gameSearchTimer.Stop();
+            if (quickTray != null)
+            {
+                var popup = quickTray;
+                quickTray = null;
+                popup.Close();
+            }
             tray.Dispose();
             menu.Dispose();
         };
         w.IsVisibleChanged += delegate
         {
             Schedule();
+            TrackGameArtwork();
             if (!w.IsVisible || w.WindowState == WindowState.Minimized)
                 ResetQuality();
             else
@@ -676,6 +683,7 @@ partial class PanelApp
         w.StateChanged += delegate
         {
             Schedule();
+            TrackGameArtwork();
             if (!w.IsVisible || w.WindowState == WindowState.Minimized)
                 ResetQuality();
             else
@@ -720,7 +728,7 @@ partial class PanelApp
                     return;
                 startBackground();
                 if (testTray)
-                    await TestTrayStartup();
+                    await TestTrayStartup(menu);
                 else
                     await ConnectAtLogin(resumeLogin);
             }));

@@ -45,7 +45,8 @@ partial class PanelApp
     LinkWatch linkWatch = new LinkWatch();
     Process watched;
     string watchedNetwork, smartStatus, repairedNetwork;
-    bool sampling, repairing;
+    bool sampling, repairing, smartOffline;
+    int stableSamples;
     TimeSpan nextSample, nextRepair;
     Popup smartPopup;
     static string SmartPreference(SmartMode mode)
@@ -104,7 +105,7 @@ partial class PanelApp
         if (linkWatch.Alert)
         {
             var retry = UiButton("Проверить и подобрать снова");
-            retry.IsEnabled = !sampling;
+            retry.IsEnabled = !sampling && !GameQuiet;
             retry.Click += delegate
             {
                 smartPopup.IsOpen = false;
@@ -141,7 +142,7 @@ partial class PanelApp
         detail.Margin = new Thickness(0, 9, 0, 6);
         body.Children.Add(detail);
         body.Children.Add(UiText(SmartHint(), 13, "#C5AEFF"));
-        var route = UiText("HTTPS без прокси каждые 30 с · при сбое дополнительный запрос к www.microsoft.com", 12);
+        var route = UiText("HTTPS без прокси раз в 30–120 с · при потере интернета проверяем только доступность сети", 12);
         route.Margin = new Thickness(0, 10, 0, 0);
         body.Children.Add(route);
         return new Border
@@ -158,6 +159,8 @@ partial class PanelApp
     {
         if (smartMode == SmartMode.Off)
             return "Фоновые проверки выключены";
+        if (GameQuiet)
+            return "Проверки приостановлены на время игрового режима";
         if (!AutoStartProfile)
             return "Для запуска выберите «Автоподбор»";
         if (repairing)
@@ -187,7 +190,7 @@ partial class PanelApp
     }
     bool CanWatch()
     {
-        return smartMode != SmartMode.Off && AutoStartProfile && !closed && !quitting && !switching && !comparing &&
+        return smartMode != SmartMode.Off && AutoStartProfile && !GameQuiet && !closed && !quitting && !switching && !comparing &&
             !changingEngine && !recovering && !aiBusy && aiBox == null && settings == null && dialog == null &&
             !readingReports && owned != null && !owned.HasExited && SmartNetwork(current, CurrentNetwork);
     }
@@ -198,6 +201,8 @@ partial class PanelApp
         linkWatch = new LinkWatch();
         watched = null;
         smartStatus = null;
+        smartOffline = false;
+        stableSamples = 0;
     }
     // A server error, rate limit or certificate problem is not evidence that a different profile will help.
     static Task<Reach[]> CheckSmartServices()
@@ -262,12 +267,30 @@ partial class PanelApp
         nextSample = now + TimeSpan.FromSeconds(30);
         try
         {
+            if (smartOffline && !requested)
+            {
+                bool restored = await SmartProbe("www.microsoft.com") == Reach.Reply;
+                if (session != linkWatch || !CanWatch() || watchedNetwork != CurrentNetwork)
+                    return;
+                if (!restored)
+                {
+                    nextSample = clock.Elapsed + TimeSpan.FromSeconds(60);
+                    return;
+                }
+                smartOffline = false;
+            }
             var pair = await CheckSmartServices();
+            if (session != linkWatch || !CanWatch() || watchedNetwork != CurrentNetwork)
+                return;
             bool lost = pair.Contains(Reach.Missing);
             bool online = !lost || await SmartProbe("www.microsoft.com") == Reach.Reply;
             if (session != linkWatch || !CanWatch() || watched != owned || watchedNetwork != CurrentNetwork || clock.Elapsed > nextSample)
                 return;
             bool alerted = linkWatch.Alert;
+            smartOffline = !online;
+            stableSamples = pair.All(r => r == Reach.Reply) ? Math.Min(5, stableSamples + 1) : 0;
+            int interval = stableSamples >= 5 ? 120 : smartOffline || stableSamples >= 3 ? 60 : 30;
+            nextSample = clock.Elapsed + TimeSpan.FromSeconds(interval);
             linkWatch.Sample(pair[0], pair[1], online);
             if (pair.All(r => r == Reach.Reply) && repairedNetwork == watchedNetwork)
                 repairedNetwork = null;

@@ -64,8 +64,12 @@ partial class PanelApp
             label.Foreground = Color("#B5B6CE");
         }
     }
+    bool servicesDeferred;
+
     async void RefreshServices()
     {
+        servicesDeferred = false;
+        Array.Clear(trayMeasurements, 0, trayMeasurements.Length);
         int generation = ++serviceGeneration;
         checkingServices = false;
         ServiceLabels(CurrentHosts(), "Нет замера");
@@ -76,6 +80,12 @@ partial class PanelApp
         await Task.Delay(1500);
         if (closed || quitting || generation != serviceGeneration)
             return;
+        if (GameQuiet || current == null || !current.Route)
+        {
+            servicesDeferred = true;
+            Label("probeInfo").Text = GameQuiet ? "Автопроверка продолжится после игрового режима" : "Автопроверка продолжится при появлении сети";
+            return;
+        }
         if (switching || aiBusy || comparing || recovering || changingEngine)
         {
             Label("probeInfo").Text = "После завершения операции нажмите «Проверить»";
@@ -83,18 +93,22 @@ partial class PanelApp
         }
         await Probe();
     }
-    async Task Probe()
+    async Task Probe(bool includeTray = false)
     {
+        servicesDeferred = false;
         int generation = ++serviceGeneration;
         checkingServices = true;
         var hosts = CurrentHosts();
+        var targets = includeTray ? hosts.Concat(defaultsHosts.Take(trayMeasurements.Length)
+            .Where(host => !hosts.Contains(host, StringComparer.OrdinalIgnoreCase))).ToArray() : hosts;
+        string network = CurrentNetwork;
         try
         {
             Modes();
             ServiceLabels(hosts, "Проверяем…");
             Label("probeInfo").Text = "Проверяем DNS и HTTPS без входа…";
-            var times = new long[hosts.Length];
-            var results = await Task.WhenAll(hosts.Select(async (host, index) =>
+            var times = new long[targets.Length];
+            var results = await Task.WhenAll(targets.Select(async (host, index) =>
             {
                 var timer = System.Diagnostics.Stopwatch.StartNew();
                 string answer = await Diagnose(host);
@@ -103,6 +117,15 @@ partial class PanelApp
             }));
             if (closed || generation != serviceGeneration)
                 return;
+            if (network == CurrentNetwork)
+            {
+                for (int i = 0; i < trayMeasurements.Length; i++)
+                {
+                    int index = Array.FindIndex(targets, host => String.Equals(host, defaultsHosts[i], StringComparison.OrdinalIgnoreCase));
+                    if (index >= 0)
+                        trayMeasurements[i] = new TrayMeasurement { Result = results[index], Elapsed = times[index], Network = network, At = DateTime.Now };
+                }
+            }
             for (int i = 0; i < 4; i++)
             {
                 var label = Label(serviceIds[i]);

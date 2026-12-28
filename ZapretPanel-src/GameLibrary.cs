@@ -47,6 +47,8 @@ partial class PanelApp
         }
         public BitmapSource Cover, Badge;
         public bool ArtworkLoaded;
+        public int ArtworkRevision;
+        public Task ArtworkTask;
         public ImageSource Icon;
         public bool IconChecked;
     }
@@ -419,16 +421,10 @@ partial class PanelApp
     {
         try
         {
-            string target = game.Valorant ? RiotClientPath() : game.Target;
-            if (game.Folder == null && !File.Exists(target))
-            {
-                GameMessage(game.Valorant ? "Не найден Riot Client. Запустите игру через его ярлык." :
-                    "Файл игры не найден. Добавьте её заново из новой папки.");
-                return;
-            }
-            DesktopShell().ShellExecute(target, game.Valorant ? ValorantArgs : "", game.Folder ?? Path.GetDirectoryName(target), "open", 1);
+            OpenGame(game, GameTarget(game));
             GameMessage("Запуск · " + game.Title);
         }
+        catch (FileNotFoundException ex) { GameMessage(ex.Message); }
         catch (Exception ex)
         {
             Debug.WriteLine(ex.Message);
@@ -436,19 +432,30 @@ partial class PanelApp
         }
     }
 
-    static ImageSource GameIcon(GameEntry game)
+    static string GameTarget(GameEntry game)
     {
-        if (game.IconChecked)
-            return game.Icon;
-        game.IconChecked = true;
+        string target = game.Valorant ? RiotClientPath() : game.Target;
+        if (game.Folder == null && !File.Exists(target))
+            throw new FileNotFoundException(game.Valorant ? "Не найден Riot Client. Запустите игру через его ярлык." :
+                "Файл игры не найден. Добавьте её заново из новой папки.");
+        return target;
+    }
+
+    static void OpenGame(GameEntry game, string target)
+    {
+        DesktopShell().ShellExecute(target, game.Valorant ? ValorantArgs : "", game.Folder ?? Path.GetDirectoryName(target), "open", 1);
+    }
+
+    static ImageSource ReadGameIcon(string target, bool steamGame)
+    {
         try
         {
-            if (game.Folder != null)
+            if (steamGame)
             {
                 string steam = Registry.GetValue(@"HKEY_CURRENT_USER\Software\Valve\Steam", "SteamPath", null) as string;
                 if (String.IsNullOrEmpty(steam))
                     return null;
-                string path = Path.Combine(steam, "appcache", "librarycache", game.Target.Split('/').Last() + "_icon.jpg");
+                string path = Path.Combine(steam, "appcache", "librarycache", target.Split('/').Last() + "_icon.jpg");
                 if (!File.Exists(path))
                     return null;
                 var image = new BitmapImage();
@@ -458,16 +465,20 @@ partial class PanelApp
                 image.UriSource = new Uri(Path.GetFullPath(path));
                 image.EndInit();
                 image.Freeze();
-                game.Icon = image;
+                return image;
             }
-            else if (File.Exists(game.Target))
+            if (File.Exists(target))
             {
-                using (var icon = System.Drawing.Icon.ExtractAssociatedIcon(game.Target))
+                using (var icon = System.Drawing.Icon.ExtractAssociatedIcon(target))
                     if (icon != null)
-                        game.Icon = System.Windows.Interop.Imaging.CreateBitmapSourceFromHIcon(icon.Handle, Int32Rect.Empty, BitmapSizeOptions.FromWidthAndHeight(40, 40));
+                    {
+                        var image = System.Windows.Interop.Imaging.CreateBitmapSourceFromHIcon(icon.Handle, Int32Rect.Empty, BitmapSizeOptions.FromWidthAndHeight(40, 40));
+                        image.Freeze();
+                        return image;
+                    }
             }
         }
         catch (Exception ex) { Debug.WriteLine(ex.Message); }
-        return game.Icon;
+        return null;
     }
 }

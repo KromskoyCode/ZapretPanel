@@ -151,13 +151,8 @@ partial class PanelApp
             DissolveCards(previous, visible);
         gameCards.Children.Clear();
         foreach (var entry in libraryGames)
-            if ((entry.Icon != null || entry.Cover != null || entry.Badge != null) && !visible.Contains(entry))
-            {
-                entry.Badge = entry.Cover = null;
-                entry.ArtworkLoaded = false;
-                entry.Icon = null;
-                entry.IconChecked = false;
-            }
+            if ((entry.ArtworkLoaded || entry.ArtworkTask != null) && !visible.Contains(entry))
+                ReleaseArtwork(entry);
         foreach (var game in visible)
         {
             var retained = searching ? previous.FirstOrDefault(c => c.Tag == game) : null;

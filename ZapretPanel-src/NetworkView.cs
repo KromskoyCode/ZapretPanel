@@ -413,7 +413,7 @@ partial class PanelApp
                 CancelSpeed();
             if (closed)
                 return;
-            if (paused || app.page != "network" || app.w.WindowState == WindowState.Minimized || !app.w.IsVisible || app.comparing)
+            if (paused || app.GameQuiet || app.page != "network" || app.w.WindowState == WindowState.Minimized || !app.w.IsVisible || app.comparing)
             {
                 status.Text = "Сбор приостановлен";
                 verdict.Text = "Замеры приостановлены";

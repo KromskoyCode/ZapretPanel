@@ -12,6 +12,8 @@ partial class PanelApp
     const int ArchiveLimit = 64 * 1024 * 1024;
     const string PanelFile = "ZapretPanel.exe";
     Action StartUpdates;
+    Action resumeGameUpdates;
+    bool gameUpdateDeferred;
     static Asset Package(Release release)
     {
         if (release == null || release.draft || ReleaseVersion(release.tag_name) == null)

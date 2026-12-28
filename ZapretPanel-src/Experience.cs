@@ -243,6 +243,7 @@ partial class PanelApp
         var layout = new DockPanel();
         var bar = new DockPanel { Height = 40, Background = Color("#1B1C25"), LastChildFill = true };
         var close = new Button { Content = "✕", ToolTip = "Закрыть", Width = 38, Margin = new Thickness(4), Padding = new Thickness(0) };
+        close.SetResourceReference(FrameworkElement.StyleProperty, "captionClose");
         close.Click += delegate
         {
             box.Close();

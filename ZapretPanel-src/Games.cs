@@ -6,6 +6,7 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
+using System.Windows.Threading;
 
 partial class PanelApp
 {
@@ -19,6 +20,41 @@ partial class PanelApp
     Button addGame, restoreGames, nextGames, prevGames;
     GameEntry draggedGame;
     int gamePage;
+    readonly DispatcherTimer gameSearchTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(150) };
+    readonly DispatcherTimer gameArtworkTimer = new DispatcherTimer { Interval = TimeSpan.FromMinutes(2) };
+    bool gameArtworkReleased;
+    double gameScrollOffset;
+
+    void TrackGameArtwork()
+    {
+        if (searchLayers == null || closed)
+            return;
+        if (!searchLayers.IsVisible || !w.IsVisible || w.WindowState == WindowState.Minimized)
+        {
+            StopCardDust();
+            if (!gameArtworkReleased && !gameArtworkTimer.IsEnabled)
+                gameArtworkTimer.Start();
+            return;
+        }
+        gameArtworkTimer.Stop();
+        if (gameArtworkReleased)
+        {
+            gameArtworkReleased = false;
+            RenderGames();
+            gameScroll.ScrollToVerticalOffset(gameScrollOffset);
+        }
+    }
+
+    void ReleaseLibraryArtwork()
+    {
+        gameArtworkTimer.Stop();
+        gameArtworkReleased = true;
+        StopCardDust();
+        gameScrollOffset = gameScroll.VerticalOffset;
+        gameCards.Children.Clear();
+        foreach (var game in libraryGames)
+            ReleaseArtwork(game);
+    }
 
     void GameMessage(string message)
     {
@@ -145,7 +181,6 @@ partial class PanelApp
             CornerRadius = new CornerRadius(16),
             Margin = new Thickness(6)
         };
-        LoadArtwork(game);
         int pattern = game.Look.Pattern < 0 ? (GameHash(game) >> 3) % GamePatterns.Length : game.Look.Pattern;
         var hue = GameTint(GameColors[GameTone(game)]);
         var art = new Grid { Height = 76, ClipToBounds = true };
@@ -156,11 +191,10 @@ partial class PanelApp
             Background = new LinearGradientBrush(GameTint("#1B1933").Color, hue.Color, 8)
         };
         body.Children.Add(band);
-        if (game.Cover != null)
-            band.Background = new ImageBrush(game.Cover) { Stretch = Stretch.UniformToFill };
-        else if (pattern < GamePatterns.Length)
+        FrameworkElement motif = null;
+        if (pattern < GamePatterns.Length)
         {
-            var motif = new System.Windows.Shapes.Path
+            motif = new System.Windows.Shapes.Path
             {
                 Data = Geometry.Parse(GamePatterns[pattern]),
                 Fill = Brushes.White,
@@ -170,7 +204,6 @@ partial class PanelApp
             };
             art.Children.Add(motif);
         }
-        var icon = game.Badge ?? GameIcon(game);
         string initials = String.Concat(game.Title.Split(new[] { ' ', '-', '_' }, StringSplitOptions.RemoveEmptyEntries)
             .Take(2).Select(x => System.Globalization.StringInfo.GetNextTextElement(x))).ToUpperInvariant();
         var monogram = new TextBlock
@@ -182,7 +215,7 @@ partial class PanelApp
             HorizontalAlignment = HorizontalAlignment.Center,
             VerticalAlignment = VerticalAlignment.Center
         };
-        art.Children.Add(new Border
+        var iconFrame = new Border
         {
             Background = GameTint("#40101116"),
             BorderBrush = GameTint("#45FFFFFF"),
@@ -192,8 +225,35 @@ partial class PanelApp
             CornerRadius = new CornerRadius(13),
             HorizontalAlignment = HorizontalAlignment.Left,
             Margin = new Thickness(14, 0, 0, 0),
-            Child = icon == null ? (UIElement)monogram : new Image { Source = icon, Width = 32, Height = 32 }
-        });
+            Child = monogram
+        };
+        art.Children.Add(iconFrame);
+        Action paintArtwork = delegate
+        {
+            if (game.Cover != null)
+            {
+                band.Background = new ImageBrush(game.Cover) { Stretch = Stretch.UniformToFill };
+                if (motif != null)
+                    motif.Visibility = Visibility.Collapsed;
+            }
+            var icon = game.Badge ?? game.Icon;
+            if (icon != null)
+                iconFrame.Child = new Image { Source = icon, Width = 32, Height = 32 };
+        };
+        paintArtwork();
+        if (!preview && !game.ArtworkLoaded)
+        {
+            RoutedEventHandler loadArtwork = null;
+            loadArtwork = async delegate
+            {
+                card.Loaded -= loadArtwork;
+                int revision = game.ArtworkRevision;
+                await LoadArtwork(game);
+                if (card.Parent == gameCards && revision == game.ArtworkRevision)
+                    paintArtwork();
+            };
+            card.Loaded += loadArtwork;
+        }
         art.Children.Add(new TextBlock
         {
             Text = "\uE700",
@@ -230,9 +290,9 @@ partial class PanelApp
         play.Margin = new Thickness(0);
         play.ToolTip = "Если игра не открылась, запустите её через лаунчер или добавьте ярлык.";
         Primary(play);
-        play.Click += delegate
+        play.Click += async delegate
         {
-            LaunchGame(game);
+            await PlayGame(game);
         };
         actions.Children.Add(play);
         if (preview)
@@ -269,6 +329,16 @@ partial class PanelApp
             ItemContainerStyle = (Style)w.Resources["gameAction"]
         };
         menu.Resources.MergedDictionaries.Add(w.Resources);
+        if (ReadGamePreferences().Enabled)
+        {
+            var normal = new MenuItem { Header = "Играть без игрового режима", IsEnabled = !gamePreparing };
+            normal.Click += delegate
+            {
+                if (!gamePreparing)
+                    LaunchGame(game);
+            };
+            menu.Items.Add(normal);
+        }
         var customize = new MenuItem { Header = "Настроить карточку", Icon = "\uE70F" };
         customize.Click += delegate
         {
@@ -308,6 +378,7 @@ partial class PanelApp
                 }
                 DiscardArtwork(game.Look.Cover);
                 DiscardArtwork(game.Look.Badge);
+                ReleaseArtwork(game);
                 GameMessage("");
                 RenderGames();
             }
@@ -354,6 +425,7 @@ partial class PanelApp
 
     void RenderGames(bool searching = false)
     {
+        gameSearchTimer.Stop();
         var matches = MatchingGames();
         int pages = Math.Max(1, (matches.Length + GamePageSize - 1) / GamePageSize);
         if (gamePage >= pages)
@@ -380,7 +452,8 @@ partial class PanelApp
         emptySymbol.Text = query ? "\uE721" : "\uE7FC";
         emptyGames.Visibility = matches.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
         var visible = matches.Skip(start).Take(GamePageSize).ToList();
-        UpdateGameGrid(visible, searching);
+        if (!gameArtworkReleased)
+            UpdateGameGrid(visible, searching);
     }
 
     void SizeGameGrid()
@@ -419,6 +492,18 @@ partial class PanelApp
         };
         DockPanel.SetDock(addGame, Dock.Right);
         header.Children.Add(addGame);
+        gameModeButton = UiButton("Игровой режим");
+        gameModeButton.ToolTip = GameModeHelpTip();
+        ToolTipService.SetShowDuration(gameModeButton, 20000);
+        gameModeButton.Margin = new Thickness(0, 0, 8, 10);
+        gameModeButton.VerticalAlignment = VerticalAlignment.Center;
+        gameModeButton.Click += delegate
+        {
+            GameModeAction();
+        };
+        DockPanel.SetDock(gameModeButton, Dock.Right);
+        header.Children.Add(gameModeButton);
+        PaintGameSession();
         var help = UiButton("?");
         help.ToolTip = "Помощь по библиотеке игр";
         help.VerticalAlignment = VerticalAlignment.Center;
@@ -516,6 +601,11 @@ partial class PanelApp
             hint.Visibility = gameSearch.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
             clear.Visibility = gameSearch.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
             gamePage = 0;
+            gameSearchTimer.Stop();
+            gameSearchTimer.Start();
+        };
+        gameSearchTimer.Tick += delegate
+        {
             RenderGames(true);
             gameScroll.ScrollToTop();
         };
@@ -557,8 +647,11 @@ partial class PanelApp
         searchLayers.Children.Add(emptyGames);
         searchLayers.IsVisibleChanged += delegate
         {
-            if (!searchLayers.IsVisible)
-                StopCardDust();
+            TrackGameArtwork();
+        };
+        gameArtworkTimer.Tick += delegate
+        {
+            ReleaseLibraryArtwork();
         };
         body.Children.Add(searchLayers);
         if (!preview)
@@ -620,6 +713,7 @@ partial class PanelApp
         foreach (var name in new[] { "VALORANT", "Counter-Strike 2", "Minecraft", "Dota 2", "Rocket League", "Terraria" })
             libraryGames.Add(new GameEntry { Name = name, Target = name, Valorant = name == "VALORANT", Folder = name == "Minecraft" || name == "VALORANT" ? null : "demo", IconChecked = true });
         gameSearch.Text = "Steam";
+        RenderGames(true);
         if (gameCards.Children.Count != 4)
             throw new Exception("Game search");
         gameSearch.Clear();

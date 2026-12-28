@@ -76,6 +76,71 @@ partial class PanelApp
         Console.WriteLine("Card layout: 14 library sizes, 7 widths, deletion, filters and restore OK");
     }
 
+    void TestGameModeSettings()
+    {
+        Exception failure = null;
+        w.Dispatcher.BeginInvoke(new Action(() =>
+        {
+            try
+            {
+                var framed = (DockPanel)dialog.Content;
+                var body = (StackPanel)framed.Children[1];
+                var close = ((DockPanel)framed.Children[0]).Children.OfType<Button>().Single();
+                foreach (var caption in new[] { Btn("close"), close })
+                    if (caption.Style != w.Resources["captionClose"] ||
+                        caption.ReadLocalValue(Control.BackgroundProperty) != DependencyProperty.UnsetValue ||
+                        !caption.Style.Triggers.OfType<Trigger>().Any(trigger => trigger.Property == UIElement.IsMouseOverProperty &&
+                            trigger.Setters.OfType<Setter>().Any(setter => setter.Property == Control.BackgroundProperty)))
+                        throw new Exception("Close button hover styling");
+                var enabled = body.Children.OfType<CheckBox>().Single();
+                if (((SolidColorBrush)enabled.Foreground).Color != ((SolidColorBrush)Color("#D7D7E5")).Color)
+                    throw new Exception("Game mode checkbox foreground");
+                var profile = body.Children.OfType<ComboBox>().First();
+                if (!Equals(profile.Items[0], "Автоподбор"))
+                    throw new Exception("Automatic game profile missing");
+                profile.SelectedIndex = 0;
+                dialog.UpdateLayout();
+                var hint = body.Children.OfType<TextBlock>().Single(text => text.Text.StartsWith("Перед запуском игры"));
+                var durationLabel = body.Children.OfType<TextBlock>().Single(text => text.Text == "Длительность паузы");
+                if (hint.Visibility != Visibility.Visible || durationLabel.TranslatePoint(new Point(), hint).Y - hint.ActualHeight < 12)
+                    throw new Exception("Automatic profile hint spacing");
+                if (!body.Children.OfType<TextBlock>().Any(text => text.Text == GameTimerHelp && text.IsVisible) ||
+                    !((TextBlock)gameModeButton.ToolTip).Text.Contains(GameTimerHelp))
+                    throw new Exception("Game timer behavior is missing from settings or the library tooltip");
+                if (!body.Children.OfType<TextBlock>().Any(text => text.Text == GameLaunchHelp && text.IsVisible) ||
+                    !body.Children.OfType<TextBlock>().Any(text => text.Text == GamePauseHelp && text.IsVisible))
+                    throw new Exception("The game mode settings do not explain its benefits");
+                var launchHelp = body.Children.OfType<TextBlock>().Single(text => text.Text == GameLaunchHelp);
+                var timerNote = body.Children.OfType<TextBlock>().Single(text => text.Text == GameTimerHelp);
+                var footer = body.Children.OfType<WrapPanel>().Single();
+                if (enabled.TranslatePoint(new Point(), launchHelp).Y - launchHelp.ActualHeight < 10 ||
+                    footer.TranslatePoint(new Point(), timerNote).Y - timerNote.ActualHeight < 8)
+                    throw new Exception("Game settings section spacing");
+                string preview = Environment.GetEnvironmentVariable("ZP_GAME_SETTINGS_PREVIEW");
+                if (!String.IsNullOrEmpty(preview))
+                    SaveUiPreview(framed, preview);
+                enabled.IsChecked = true;
+                var save = footer.Children.OfType<Button>().Single(button => button.IsDefault);
+                save.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            }
+            catch (Exception ex) { failure = ex; }
+            finally
+            {
+                if (dialog != null && dialog.IsVisible)
+                    dialog.Close();
+            }
+        }));
+        GameModeSettings();
+        if (failure != null)
+            throw new InvalidOperationException("Game mode settings", failure);
+        var savedGame = ReadGamePreferences();
+        if (!savedGame.Enabled || (modern ? savedGame.Modern : savedGame.Classic) != GameAutomatic)
+            throw new Exception("Automatic game profile was not saved");
+        File.Delete(GameSettingsFile);
+        PaintGameSession();
+        Console.WriteLine("Game mode checkbox, automatic profile and settings persistence OK");
+    }
+
     async Task TestGameSearch()
     {
         Navigate("game");
@@ -83,6 +148,7 @@ partial class PanelApp
             await Task.Delay(50);
         if (!gameSearch.IsEnabled)
             throw new Exception("Game library did not load");
+        TestGameModeSettings();
         var original = libraryGames.ToArray();
         bool savedMotion = reduceMotion;
         try
@@ -90,16 +156,50 @@ partial class PanelApp
             libraryGames.Clear();
             for (int i = 0; i < 12; i++)
                 libraryGames.Add(new GameEntry { Name = "Sample " + i, Target = "test" + i, IconChecked = true });
+            var sample = libraryGames[0];
+            sample.Look.Cover = StoreArtwork(new WriteableBitmap(16, 8, 96, 96, PixelFormats.Bgra32, null));
             RenderGames();
             w.UpdateLayout();
+            await LoadArtwork(sample);
+            if (sample.Cover == null || !sample.Cover.IsFrozen)
+                throw new Exception("Asynchronous cover decoding");
+            ReleaseLibraryArtwork();
+            if (sample.Cover != null || gameCards.Children.Count != 0)
+                throw new Exception("Hidden library retained artwork");
+            TrackGameArtwork();
+            w.UpdateLayout();
+            await LoadArtwork(sample);
+            if (sample.Cover == null || gameCards.Children.Count != 12)
+                throw new Exception("Library did not restore released artwork");
+            foreach (int hours in gameHours)
+            {
+                BeginGameSession(hours);
+                PaintGameSession();
+                if (!GameQuiet || !gameTimer.IsEnabled || gameTimer.Interval != TimeSpan.FromHours(hours) ||
+                    !gameModeMenu.Text.Contains("завершить"))
+                    throw new Exception("Game session timer and tray");
+            }
+            gameModeMenu.PerformClick();
+            if (GameQuiet || gameTimer.IsEnabled)
+                throw new Exception("Game session did not finish from the tray");
+            BeginGameSession(1);
+            gameUntil = DateTimeOffset.UtcNow - TimeSpan.FromSeconds(1);
+            Update();
+            if (GameQuiet || gameTimer.IsEnabled)
+                throw new Exception("Expired game session remained active");
             reduceMotion = true;
             gameSearch.Text = "Sample 9";
+            if (gameCards.Children.Count != 12)
+                throw new Exception("Search rebuilt before the typing delay");
+            await Task.Delay(250);
             if (cardDust != null || gameCards.Children.Count != 1)
                 throw new Exception("Reduced motion search");
             gameSearch.Clear();
+            RenderGames();
             w.UpdateLayout();
             reduceMotion = false;
             gameSearch.Text = "Sample 1";
+            await Task.Delay(250);
             if (gameCards.Children.Count != 3 || (Motion && gameScroll.IsVisible && cardDust == null))
                 throw new Exception("Game search transition");
             var prior = cardDust;
@@ -110,13 +210,19 @@ partial class PanelApp
             gameSearch.Clear();
             w.UpdateLayout();
             gameSearch.Text = "Sample 5";
-            await Task.Delay(700);
+            for (int i = 0; i < 40 && (gameSearchTimer.IsEnabled || cardDust != null); i++)
+                await Task.Delay(50);
             if (cardDust != null || leavingCards.Children.Count != 0 || gameCards.Children.Count != 1)
-                throw new Exception("Dissolve cleanup");
+                throw new Exception("Dissolve cleanup: animation " + (cardDust != null) + ", layers " +
+                    leavingCards.Children.Count + ", results " + gameCards.Children.Count);
             gameSearch.Clear();
+            RenderGames();
             w.UpdateLayout();
             gameSearch.Text = "Missing game";
+            for (int i = 0; i < 40 && gameSearchTimer.IsEnabled; i++)
+                await Task.Delay(50);
             Navigate("home");
+            w.UpdateLayout();
             if (cardDust != null || gameCards.Children.Count != 0)
                 throw new Exception("Game page exit");
             Console.WriteLine("Game search, reduced motion, fast typing and dissolve cleanup OK. Motion " + Motion);
@@ -415,7 +521,7 @@ partial class PanelApp
             throw new Exception("Theme reset");
         Console.WriteLine("Live theme OK");
     }
-    async Task TestTrayStartup()
+    async Task TestTrayStartup(System.Windows.Forms.ContextMenuStrip menu)
     {
         try
         {
@@ -425,6 +531,65 @@ partial class PanelApp
                 throw new Exception("Hidden startup failed");
             using (var process = System.Diagnostics.Process.GetCurrentProcess())
                 Console.WriteLine("Hidden startup: {0:F1} MiB working set", process.WorkingSet64 / 1048576d);
+            CreateTrayPanel(menu);
+            quickTray.Opacity = 0;
+            var screen = System.Windows.Forms.Screen.PrimaryScreen.WorkingArea;
+            ShowTrayPanel(new System.Drawing.Point(screen.Right - 1, screen.Bottom - 1), menu);
+            if (w.IsVisible || !quickTray.IsVisible || quickTrayStatus.Text.Length == 0)
+                throw new Exception("Tray panel did not open independently");
+            var liveState = current;
+            current = new Snapshot { Key = "TEST", Route = true };
+            trayMeasurements[0] = new TrayMeasurement { Result = HttpStatus(200), Elapsed = 42, Network = CurrentNetwork, At = DateTime.Now };
+            trayMeasurements[1] = new TrayMeasurement { Result = HttpStatus(200), Elapsed = 68, Network = CurrentNetwork, At = DateTime.Now };
+            PaintTrayPanel();
+            quickTray.UpdateLayout();
+            if (quickTrayServiceStatus[0].Text != "42 мс" || quickTrayServiceStatus[1].Text != "68 мс" ||
+                quickTrayCheck.ActualWidth < 250 || quickTrayOpen.ActualWidth < 130)
+                throw new Exception("Tray panel layout or service measurements");
+            string previewFile = Environment.GetEnvironmentVariable("ZP_TRAY_PREVIEW");
+            if (!String.IsNullOrEmpty(previewFile))
+                SaveUiPreview((FrameworkElement)quickTray.Content, previewFile);
+            current.Route = false;
+            PaintTrayPanel();
+            if (quickTrayServiceStatus[0].Text != "Нет сети")
+                throw new Exception("Stale tray measurement while offline");
+            current = liveState;
+            PaintTrayPanel();
+            bool addedFavorite = favorites.Add(saved);
+            quickTrayMore.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            quickTray.UpdateLayout();
+            if (!quickTray.IsVisible || !quickTrayOther.IsVisible || quickTrayMain.IsVisible || menu.Visible ||
+                !quickTrayCommands.Values.Contains(toggle) || !quickTrayCommands.Values.Contains(happMenu) ||
+                !quickTrayCommands.Values.Any(item => item.Checked) || !quickTrayCommands.Keys.Any(button => button.IsEnabled))
+                throw new Exception("Tray overflow did not open inside the quick panel");
+            if (!String.IsNullOrEmpty(previewFile))
+                SaveUiPreview((FrameworkElement)quickTray.Content, Path.Combine(Path.GetDirectoryName(previewFile), "quick-tray-actions.png"));
+            quickTrayBack.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            if (!quickTrayMain.IsVisible || quickTrayOther.IsVisible || !quickTray.IsVisible)
+                throw new Exception("Tray overflow did not return to the quick panel");
+            if (addedFavorite)
+                favorites.Remove(saved);
+            BeginGameSession(1);
+            PaintGameSession();
+            if (!((TextBlock)quickTrayGame.ToolTip).Text.Contains(GameTimerHelp))
+                throw new Exception("Tray game timer explanation");
+            quickTrayGame.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            if (Gaming || quickTray.IsVisible || w.IsVisible)
+                throw new Exception("Tray action did not end the game session");
+            bool gameSettingsOpened = false;
+            var inspectGameSettings = w.Dispatcher.BeginInvoke(new Action(() =>
+            {
+                if (dialog == null)
+                    return;
+                gameSettingsOpened = dialog.IsVisible && dialog.Owner == null && !w.IsVisible;
+                dialog.Close();
+            }));
+            quickTrayGame.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await inspectGameSettings;
+            if (!gameSettingsOpened || w.IsVisible)
+                throw new Exception("Game settings opened the main window");
+            Array.Clear(trayMeasurements, 0, trayMeasurements.Length);
+            Console.WriteLine("Quick tray panel, in-panel actions, live status and game action OK");
             Show();
             await Task.Delay(450);
             if (!w.IsVisible || !w.IsLoaded || settingsReady)
@@ -439,6 +604,16 @@ partial class PanelApp
         catch (Exception e) { Console.WriteLine(e); Environment.ExitCode = 1; }
         quitting = true;
         w.Close();
+    }
+
+    static void SaveUiPreview(FrameworkElement content, string previewFile)
+    {
+        var image = new RenderTargetBitmap((int)content.ActualWidth * 2, (int)content.ActualHeight * 2, 192, 192, PixelFormats.Pbgra32);
+        image.Render(content);
+        var encoder = new PngBitmapEncoder();
+        encoder.Frames.Add(BitmapFrame.Create(image));
+        using (var stream = File.Create(previewFile))
+            encoder.Save(stream);
     }
     void TestProfileAccents()
     {

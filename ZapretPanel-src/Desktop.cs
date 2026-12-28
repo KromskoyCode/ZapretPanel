@@ -135,7 +135,7 @@ partial class PanelApp
         previousSample = state;
         if (before == null)
             return;
-        if (before.Route && !state.Route && alerts.IsChecked == true && DateTime.UtcNow - lastWarning > TimeSpan.FromMinutes(2))
+        if (!GameQuiet && before.Route && !state.Route && alerts.IsChecked == true && DateTime.UtcNow - lastWarning > TimeSpan.FromMinutes(2))
         {
             lastWarning = DateTime.UtcNow;
             tray.ShowBalloonTip(3500, "ZapretPanel", "Сетевой шлюз недоступен. Проверьте подключение.", System.Windows.Forms.ToolTipIcon.Warning);
@@ -143,7 +143,7 @@ partial class PanelApp
         if (before.Key != state.Key)
         {
             Score choice;
-            if (!AutoStartProfile && autoChoice.IsChecked == true && owned == null && !state.External && state.Vpn == VPN.Off &&
+            if (!GameQuiet && !AutoStartProfile && autoChoice.IsChecked == true && owned == null && !state.External && state.Vpn == VPN.Off &&
                Selected == saved && !aiBusy && dialog == null && settings == null && suggestions.TryGetValue("Сеть " + state.Key, out choice))
             {
                 // Network suggestions stay temporary until the user confirms or starts Zapret.

@@ -184,7 +184,7 @@ partial class PanelApp
         return null;
     }
 
-    async Task StartAutomatic(string previous = null, string expectedNetwork = null)
+    async Task StartAutomatic(string previous = null, string expectedNetwork = null, Action<string> gameProgress = null)
     {
         using (var search = new CancellationTokenSource())
         {
@@ -194,6 +194,8 @@ partial class PanelApp
             {
                 autoProgress = "Проверяем сеть…";
                 Modes();
+                if (gameProgress != null)
+                    gameProgress(autoProgress);
                 if (previous != null)
                 {
                     await VerifyLaunch(EnginePrefix);
@@ -208,6 +210,8 @@ partial class PanelApp
                     }
                 }
                 var stateBefore = await Inspect();
+                if (gameProgress != null && !stateBefore.Route)
+                    throw new InvalidOperationException("Сетевой шлюз недоступен. Проверьте подключение к интернету.");
                 var network = NetworkLabel(stateBefore);
                 var picks = AutoCandidates(network, previous);
                 if (previous != null)
@@ -232,6 +236,8 @@ partial class PanelApp
                     autoCandidate = running = name;
                     autoProgress = "Проверяем " + (results.Count + 1) + " из " + plan.Count;
                     Modes();
+                    if (gameProgress != null)
+                        gameProgress(autoProgress + " · " + Short(name));
                     var row = await MeasureProfile(name, token);
                     if (previous != null && BothServices(row))
                     {
@@ -243,7 +249,7 @@ partial class PanelApp
                     var state = await Inspect();
                     if (state.Vpn != VPN.Off)
                         throw new Exception("Обнаружен Happ. Автоподбор остановлен.");
-                    if (NetworkLabel(state) != network || (previous != null && !state.Route))
+                    if (NetworkLabel(state) != network || ((previous != null || gameProgress != null) && !state.Route))
                         throw new Exception("Сеть изменилась. Запустите подбор ещё раз.");
                     if (owned == null || owned.HasExited)
                         row.Failed = true;
@@ -262,6 +268,8 @@ partial class PanelApp
                 catch (UnauthorizedAccessException) { warning = " Нет доступа к папке отчётов."; }
                 if (autoResult == null)
                     throw new Exception("Не удалось подобрать профиль для Discord и YouTube одновременно. Попробуйте полный тест или ручной запуск." + warning);
+                if (gameProgress != null)
+                    return;
                 RecordLaunch(autoResult.Name);
                 if (previous == null)
                     Notify("Автоподбор  ·  " + Short(autoResult.Name) + "  ·  " + autoResult.Ok + "/8" + warning);

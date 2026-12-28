@@ -180,6 +180,13 @@ partial class PanelApp
                 return;
             if (automatic && (auto.IsChecked != true || Admin()))
                 return;
+            if (automatic && (GameQuiet || (current != null && !current.Route)))
+            {
+                gameUpdateDeferred = true;
+                return;
+            }
+            if (automatic)
+                gameUpdateDeferred = false;
             auto.IsEnabled = check.IsEnabled = beta.IsEnabled = verify.IsEnabled = false;
             candidate = null;
             result.Text = "Запрашиваем список релизов…";
@@ -197,6 +204,11 @@ partial class PanelApp
                     result.Text += ". Контрольные суммы недоступны.";
                 if (auto.IsChecked != true || ReleaseVersion(candidate.tag_name) <= ReleaseVersion(BuildTag) || closed)
                     return;
+                if (automatic && GameQuiet)
+                {
+                    gameUpdateDeferred = true;
+                    return;
+                }
                 if (Admin())
                 {
                     result.Text += ". Для установки запустите панель без повышения прав.";
@@ -227,6 +239,11 @@ partial class PanelApp
             finally { auto.IsEnabled = beta.IsEnabled = true; check.IsEnabled = !installed; }
         };
         check.Click += async delegate { await refresh(false); };
+        resumeGameUpdates = async delegate
+        {
+            if (gameUpdateDeferred && check.IsEnabled && auto.IsChecked == true)
+                await refresh(true);
+        };
         schedule.Tick += async delegate { await refresh(true); };
         w.Closed += delegate
         {

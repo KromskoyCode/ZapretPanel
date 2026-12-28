@@ -58,6 +58,45 @@
       </Setter.Value>
     </Setter>
   </Style>
+  <Style x:Key="captionButton" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+    <Setter Property="Background" Value="Transparent" />
+    <Style.Triggers>
+      <Trigger Property="IsMouseOver" Value="True">
+        <Setter Property="Background" Value="#35304D" />
+      </Trigger>
+      <Trigger Property="IsPressed" Value="True">
+        <Setter Property="Background" Value="#413761" />
+      </Trigger>
+    </Style.Triggers>
+  </Style>
+  <Style x:Key="captionClose" TargetType="Button" BasedOn="{StaticResource captionButton}">
+    <Style.Triggers>
+      <Trigger Property="IsMouseOver" Value="True">
+        <Setter Property="Background" Value="#B4233B" />
+        <Setter Property="Foreground" Value="White" />
+      </Trigger>
+      <Trigger Property="IsPressed" Value="True">
+        <Setter Property="Background" Value="#8E1B30" />
+        <Setter Property="Foreground" Value="White" />
+      </Trigger>
+    </Style.Triggers>
+  </Style>
+  <ControlTemplate x:Key="trayButton" TargetType="Button">
+    <Border x:Name="box" CornerRadius="9" Padding="{TemplateBinding Padding}" Background="{TemplateBinding Background}">
+      <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" VerticalAlignment="Center" />
+    </Border>
+    <ControlTemplate.Triggers>
+      <Trigger Property="IsMouseOver" Value="True">
+        <Setter TargetName="box" Property="Opacity" Value=".84" />
+      </Trigger>
+      <Trigger Property="IsPressed" Value="True">
+        <Setter TargetName="box" Property="Opacity" Value=".70" />
+      </Trigger>
+      <Trigger Property="IsEnabled" Value="False">
+        <Setter TargetName="box" Property="Opacity" Value=".48" />
+      </Trigger>
+    </ControlTemplate.Triggers>
+  </ControlTemplate>
   <ControlTemplate x:Key="gameSearchField" TargetType="TextBox">
     <Border Name="outline" CornerRadius="12" Background="{TemplateBinding Background}"
             BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1">
