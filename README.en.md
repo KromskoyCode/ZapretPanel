@@ -2,7 +2,7 @@
 
 [Русский](README.md) | **English**
 
-[![Release v2.1.0-beta.15](https://img.shields.io/badge/release-v2.1.0--beta.15-orange)](https://github.com/KromskoyCode/ZapretPanel/releases/tag/v2.1.0-beta.15)
+[![Release v2.1.0-beta.16](https://img.shields.io/badge/release-v2.1.0--beta.16-orange)](https://github.com/KromskoyCode/ZapretPanel/releases/tag/v2.1.0-beta.16)
 [![Downloads](https://badgen.net/github/assets-dl/KromskoyCode/ZapretPanel/total)](https://github.com/KromskoyCode/ZapretPanel/releases)
 [![Stars](https://badgen.net/github/stars/KromskoyCode/ZapretPanel)](https://github.com/KromskoyCode/ZapretPanel/stargazers)
 [![CI](https://github.com/KromskoyCode/ZapretPanel/actions/workflows/ci.yml/badge.svg)](https://github.com/KromskoyCode/ZapretPanel/actions/workflows/ci.yml)
@@ -11,11 +11,11 @@
 
 **Find a Zapret profile for Discord and YouTube.** Check four services in one click and switch between Zapret and Happ from the same window.
 
-**[Download ZapretPanel 2.1 Beta 15 for Windows x64](https://github.com/KromskoyCode/ZapretPanel/releases/download/v2.1.0-beta.15/ZapretPanel-v2.1.0-beta.15-Windows-x64.zip)** · [Verify SHA-256](https://github.com/KromskoyCode/ZapretPanel/releases/download/v2.1.0-beta.15/SHA256SUMS.txt)
+**[Download ZapretPanel 2.1 Beta 16 for Windows x64](https://github.com/KromskoyCode/ZapretPanel/releases/download/v2.1.0-beta.16/ZapretPanel-v2.1.0-beta.16-Windows-x64.zip)** · [Verify SHA-256](https://github.com/KromskoyCode/ZapretPanel/releases/download/v2.1.0-beta.16/SHA256SUMS.txt)
 
 Windows 10 and 11 x64 · .NET Framework 4.8 · Unsigned beta build
 
-SHA-256 · `e4a47d4b4e0e6ae5a0b79af3bf920fcfb32dcfe245b701f51c624d805a7f1b04`
+SHA-256 · `3b23d8422356a4414078b95ee423f361632f1c02198860b199baf2158d69ac34`
 
 [![17-second tour of profile selection, service checks, Smart Link and speed testing](docs/screenshots/tour.en.gif)](#screenshots)
 
@@ -45,13 +45,15 @@ Auto selection is available when Happ is off. Checks are sent directly, without 
 
 ## What's new
 
+**Beta 16 · SmartMix and AutoGen.** If Discord and YouTube work on different profiles, enable SmartMix and AutoGen under the zapret2 engine settings and select automatic mode. The panel tries up to five profiles and three combinations. It checks the last successful pair on this network first. The home screen shows the two profiles and a 48-hour history. This feature is off by default. HTTPS checks do not test voice calls or video playback.
+
 **Beta 15 · Speed test.** The panel warms up four HTTPS connections and measures their combined throughput. Block sizes adapt to the connection speed. The speed test screen explains why results are approximate.
 
 **Beta 13 · Game mode.** Under **Игры → Игровой режим**, choose a profile or automatic selection. Click **Играть** to prepare the connection and launch your game. Automatic profile switching, background checks and notifications pause for 1, 2 or 4 hours. Zapret keeps running when the timer ends.
 
 Right-click the tray icon to check Discord and YouTube, compare profiles or end game mode. Open **···** to control Zapret and Happ.
 
-[Release notes](https://github.com/KromskoyCode/ZapretPanel/releases/tag/v2.1.0-beta.15) · [Search animation](docs/screenshots/game-search.gif) · [Game library guide in Russian](docs/guide.md#игры)
+[Release notes](https://github.com/KromskoyCode/ZapretPanel/releases/tag/v2.1.0-beta.16) · [Search animation](docs/screenshots/game-search.gif) · [Game library guide in Russian](docs/guide.md#игры)
 
 **Network status and speed test.** Open **Состояние сети → Обзор** and click **Проверить скорость** to measure download, upload and latency. If HOSTKEY (Moscow) is unavailable, the panel retries with Cloudflare. Each contacted server sees your IP address. Results are estimates. Network congestion, VPN settings and the route to the server can cause results to differ between services. The panel transfers up to 192 MiB of test data, or up to 256 MiB with a retry. The last 10 results stay on your computer. [How the test works (Russian)](docs/guide.md#проверка-скорости).
 
