@@ -38,14 +38,21 @@ Auto selection is available when Happ is off. Checks are sent directly, without 
 
 | Usual workflow | With ZapretPanel |
 | --- | --- |
-| Trying BAT profiles one by one | **Auto selection** checks up to five profiles and keeps the first one where both Discord and YouTube respond |
+| Trying BAT profiles one by one | **Auto selection** checks up to five profiles and, with SmartMix and AutoGen enabled, up to three pairs |
 | It is unclear whether the current profile works | **Check** shows whether Discord, YouTube, ChatGPT and Telegram are reachable |
 | Zapret and Happ are switched separately | Both modes and switching between them live in one window and in the tray |
 | Test results get lost | 48-hour comparison history, favourites, custom profile names and ranking |
 
 ## What's new
 
-**Beta 16 · SmartMix and AutoGen.** If Discord and YouTube work on different profiles, enable SmartMix and AutoGen under the zapret2 engine settings and select automatic mode. The panel tries up to five profiles and three combinations. It checks the last successful pair on this network first. The home screen shows the two profiles and a 48-hour history. This feature is off by default. HTTPS checks do not test voice calls or video playback.
+**Beta 16 · SmartMix and AutoGen**
+
+If Discord and YouTube work on different profiles, SmartMix can use one profile as a base and take the YouTube rule from the other. AutoGen tries other compatible pairs even without previous results. Your original profiles stay unchanged.
+
+- The last successful pair on this network with the same YouTube WS setting gets the first try. Each run checks up to five profiles and three pairs, including that first attempt.
+- The home screen and success notification show which profile each service uses. Open **История пар** on the home screen to see [48 hours of results](docs/screenshots/pairs-beta16.png) and the next pair to try. The screenshot uses sample data. HTTPS checks do not test voice calls or video playback.
+
+This feature is off by default. Stop Zapret, select **Настроить** on the home screen, choose **zapret2**, enable **SmartMix and AutoGen** and click **Применить**. Return home, select **Автоподбор** and start Zapret.
 
 **Beta 15 · Speed test.** The panel warms up four HTTPS connections and measures their combined throughput. Block sizes adapt to the connection speed. The speed test screen explains why results are approximate.
 
