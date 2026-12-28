@@ -37,8 +37,6 @@ partial class PanelApp
     void RecordLaunch(string key)
     {
         RememberConnection("Zapret");
-        if (!names.Contains(key))
-            return;
         launches.Remove(key);
         launches.Insert(0, key);
         try

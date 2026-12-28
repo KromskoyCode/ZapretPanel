@@ -117,14 +117,11 @@ partial class PanelApp
                 Navigate(id);
             };
         }
-        AttachDetails(Btn("mixHistory"), MixHistoryCard);
-        Btn("mixLink").Click += delegate
-        {
-            OpenEngineSettings();
-        };
         Btn("engineLink").Click += delegate
         {
-            OpenEngineSettings();
+            Navigate("preferences");
+            if (page == "preferences")
+                Ui<Border>("engineCard").BringIntoView();
         };
         Btn("speedLink").Click += delegate
         {
@@ -304,12 +301,6 @@ partial class PanelApp
         }
         ShowSuggestion();
     }
-    void OpenEngineSettings()
-    {
-        Navigate("preferences");
-        if (page == "preferences")
-            Ui<Border>("engineCard").BringIntoView();
-    }
     void ShowSuggestion()
     {
         string key = current == null ? "" : current.Key;
@@ -327,7 +318,6 @@ partial class PanelApp
         chosen.ToolTip = chosen.Text;
         Ui<Border>("profileMode").IsEnabled = owned == null && !switching && !comparing && !changingEngine && !recovering && !aiBusy;
         Btn("autoDetails").Visibility = AutoStartProfile ? Visibility.Visible : Visibility.Collapsed;
-        ShowMixStatus();
         if (AutoStartProfile)
         {
             Label("profileState").Text = "Сохранён для ручного запуска";

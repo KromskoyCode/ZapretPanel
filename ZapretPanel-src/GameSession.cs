@@ -126,7 +126,7 @@ partial class PanelApp
         System.Windows.Automation.AutomationProperties.SetName(profile, "Профиль Zapret");
         body.Children.Add(UiText("Профиль Zapret · " + EngineName));
         body.Children.Add(profile);
-        var autoHint = UiText("Перед запуском игры панель проверит до пяти профилей и, если включены SmartMix и AutoGen, до трёх сочетаний и выберет тот, с которым отвечают Discord и YouTube.");
+        var autoHint = UiText("Перед запуском игры панель проверит до пяти профилей и выберет тот, с которым отвечают Discord и YouTube.");
         autoHint.LineHeight = 18;
         autoHint.Margin = new Thickness(0, 0, 0, 16);
         Action paintChoice = () => autoHint.Visibility = profile.SelectedIndex == 0 ? Visibility.Visible : Visibility.Collapsed;
@@ -384,7 +384,7 @@ partial class PanelApp
                     autoResult = null;
                 RecordLaunch(profile);
             }
-            GameMessage("Запуск · " + game.Title + " · " + (profile.Contains("|") ? MixSuccess(profile) : Short(profile)));
+            GameMessage("Запуск · " + game.Title + " · " + Short(profile));
             w.Hide();
         }
         finally

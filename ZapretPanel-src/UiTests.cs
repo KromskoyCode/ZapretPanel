@@ -408,20 +408,6 @@ partial class PanelApp
             throw new Exception("Update controls too close");
         Console.WriteLine("Update row spacing: " + gap + " / " + after);
         SaveSettingsPreview("updates");
-        Btn("mixLink").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-        w.UpdateLayout();
-        if (page != "preferences" || !Ui<CheckBox>("mixChoice").IsVisible)
-            throw new Exception("SmartMix recommendation link");
-        var choice = Ui<CheckBox>("mixChoice");
-        if (choice.Foreground != Color("#D7D7E5") || !Btn("mixDetails").IsVisible)
-            throw new Exception("Mix label or help link");
-        var help = MixDetailsCard();
-        help.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
-        if (help.DesiredSize.Height > 560)
-            throw new Exception("Mix help too tall");
-        SaveSettingsPreview("smartmix");
-        TestMixHistoryCard();
-        Navigate("home");
         Btn("engineLink").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         w.UpdateLayout();
         var card = Ui<Border>("engineCard");
@@ -483,54 +469,6 @@ partial class PanelApp
             throw new Exception("Login restore");
         SaveSettingsPreview("startup");
         Console.WriteLine("Login modes, delays, restore and guards OK");
-    }
-
-    void TestMixHistoryCard()
-    {
-        var old = reportCache;
-        var before = current;
-        try
-        {
-            current = new Snapshot { Key = "TEST" };
-            reportCache = new System.Collections.Generic.List<SavedComparison>();
-            if (((StackPanel)MixHistoryCard().Child).Children.Count != 3)
-                throw new Exception("Empty history");
-            for (int i = 0; i < 6; i++)
-            {
-                var report = new SavedComparison
-                {
-                    Utc = DateTime.Today.ToUniversalTime().AddHours(18).AddMinutes(-i * 12),
-                    Rows = new System.Collections.Generic.List<Score>()
-                };
-                report.Mixed.Add(new Score
-                {
-                    Name = (i == 0 ? "SmartMix" : "AutoGen") + "|" + wsMode +
-                    "|general (ALT3)|general (ALT" + (7 + i) + ")",
-                    Discord = 4,
-                    Youtube = i == 0 ? 3 : 0,
-                    Network = CurrentNetwork
-                });
-                reportCache.Add(report);
-            }
-            var card = MixHistoryCard();
-            card.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
-            card.Arrange(new Rect(card.DesiredSize));
-            card.UpdateLayout();
-            var scroll = (ScrollViewer)((StackPanel)card.Child).Children[3];
-            if (scroll.ScrollableHeight <= 0 || card.ActualHeight > 500 || MixHistory(CurrentNetwork).Count() != 6)
-                throw new Exception("Mix history scroll");
-            string folder = Environment.GetEnvironmentVariable("ZP_UI_PREVIEW");
-            if (!String.IsNullOrEmpty(folder))
-            {
-                var image = new RenderTargetBitmap((int)card.ActualWidth, (int)card.ActualHeight, 96, 96, PixelFormats.Pbgra32);
-                image.Render(card);
-                var png = new PngBitmapEncoder();
-                png.Frames.Add(BitmapFrame.Create(image));
-                using (var output = File.Create(Path.Combine(folder, light ? "pairs-light.png" : "pairs-dark.png")))
-                    png.Save(output);
-            }
-        }
-        finally { reportCache = old; current = before; }
     }
 
     void SaveSettingsPreview(string section)

@@ -47,28 +47,10 @@ partial class PanelApp
         var ranked = Rank(rows, 0).Where(s => proven.Contains(s.Name))
          .Select((s, i) => new AutoPick(s.Name, i == 0 ? "Лидер сети" : "Рейтинг сети", Rate(s, 0))).ToList();
         var seen = new HashSet<string>();
-        var plan = ranked.Take(1).Concat(new[] { new AutoPick(saved, "Ручной выбор") }).Concat(ranked.Skip(1))
+        return ranked.Take(1).Concat(new[] { new AutoPick(saved, "Ручной выбор") }).Concat(ranked.Skip(1))
          .Concat(names.Where(favorites.Contains).Select(n => new AutoPick(n, "Избранное")))
          .Concat(names.Select(n => new AutoPick(n, "По порядку в списке")))
          .Where(p => p.Name != exclude && names.Contains(p.Name) && seen.Add(p.Name)).Take(5).ToList();
-        var quick = QuickMix(network, exclude);
-        if (quick != null)
-            plan.Insert(0, new AutoPick(quick.Row.Name, "Из истории"));
-        return plan;
-    }
-
-    static Border DetailsFrame(StackPanel body)
-    {
-        return new Border
-        {
-            Child = body,
-            Padding = new Thickness(16, 13, 16, 13),
-            CornerRadius = new CornerRadius(12),
-            Background = Color("#1A1B23"),
-            BorderBrush = Color("#464858"),
-            BorderThickness = new Thickness(1),
-            UseLayoutRounding = true
-        };
     }
 
     Border AutoDetailsCard()
@@ -78,7 +60,16 @@ partial class PanelApp
         bool fixedPlan = searching || active;
         var plan = fixedPlan ? launchPlan : AutoCandidates(CurrentNetwork);
         var body = new StackPanel { Width = 350 };
-        var card = DetailsFrame(body);
+        var card = new Border
+        {
+            Child = body,
+            Padding = new Thickness(16, 13, 16, 13),
+            CornerRadius = new CornerRadius(12),
+            Background = Color("#1A1B23"),
+            BorderBrush = Color("#464858"),
+            BorderThickness = new Thickness(1),
+            UseLayoutRounding = true
+        };
         var heading = UiText(fixedPlan ? "Порядок при запуске" : "Порядок проверки", 16, "#F6F6FC");
         heading.FontWeight = FontWeights.SemiBold;
         body.Children.Add(heading);
@@ -88,15 +79,11 @@ partial class PanelApp
             return card;
         }
         bool ranked = plan.Any(p => p.SuccessRate.HasValue);
-        bool quick = plan.Count > 0 && plan[0].Name.Contains("|");
-        var intro = UiText(quick ? "Сначала повторим последнюю удачную пару в этой сети. Если она не сработает, перейдём к обычным профилям." : ranked ?
+        var intro = UiText(ranked ?
          "В рейтинге выше профили с большей долей успешных запросов. Учитываем до 100 отчётов за 48 часов. Оба сервиса должны были ответить в одном тесте этой сети." :
          "Нет подходящих результатов за 48 часов для этой сети. Сначала ручной профиль, затем избранные и остальные по списку.");
         intro.Margin = new Thickness(0, 5, 0, 9);
         body.Children.Add(intro);
-        if (CanMix)
-            body.Children.Add(UiText(quick ? "После обычных профилей возможны ещё две попытки." :
-                "Если обычные профили не подойдут, попробуем до трёх сочетаний."));
         for (int i = 0; i < plan.Count; i++)
         {
             var pick = plan[i];
@@ -111,9 +98,6 @@ partial class PanelApp
             bool winner = active && pick.Name == running;
             var label = UiText((winner ? "✓  " : "") + Short(pick.Name), 14, winner ? "#79EBC8" : "#F6F6FC");
             label.FontWeight = FontWeights.SemiBold;
-            label.TextWrapping = TextWrapping.NoWrap;
-            label.TextTrimming = TextTrimming.CharacterEllipsis;
-            label.ToolTip = label.Text;
             row.Children.Add(label);
             body.Children.Add(row);
         }
@@ -150,11 +134,7 @@ partial class PanelApp
             if (AutoStartProfile)
                 tip.Content = AutoDetailsCard();
         };
-        AttachDetails(Btn("autoDetails"), AutoDetailsCard);
-    }
-
-    void AttachDetails(Button link, Func<Border> content)
-    {
+        var link = Btn("autoDetails");
         var popup = new Popup
         {
             PlacementTarget = link,
@@ -165,7 +145,7 @@ partial class PanelApp
         };
         link.Click += delegate
         {
-            popup.Child = content();
+            popup.Child = AutoDetailsCard();
             popup.IsOpen = true;
         };
         link.IsVisibleChanged += delegate
@@ -247,7 +227,7 @@ partial class PanelApp
                 autoResult = null;
                 var plan = launchPlan.Select(p => p.Name).ToList();
                 var results = new List<Score>();
-                Func<string, Task<Score>> measure = async name =>
+                autoResult = await FindWorkingProfile(plan, results, async name =>
                 {
                     if (results.Count > 0)
                         await Task.Delay(300, token);
@@ -274,17 +254,7 @@ partial class PanelApp
                     if (owned == null || owned.HasExited)
                         row.Failed = true;
                     return row;
-                };
-                autoResult = await FindWorkingProfile(plan, results, measure, StopOwnedAsync, token);
-                if (autoResult == null && CanMix)
-                {
-                    token.ThrowIfCancellationRequested();
-                    var extra = MixCandidates(results, network, previous);
-                    launchPlan.AddRange(extra);
-                    var combinations = extra.Select(p => p.Name).ToList();
-                    plan.AddRange(combinations);
-                    autoResult = await FindWorkingProfile(combinations, results, measure, StopOwnedAsync, token);
-                }
+                }, StopOwnedAsync, token);
                 token.ThrowIfCancellationRequested();
                 string warning = "";
                 try
@@ -302,15 +272,9 @@ partial class PanelApp
                     return;
                 RecordLaunch(autoResult.Name);
                 if (previous == null)
-                {
-                    if (autoResult.Name.Contains("|"))
-                        Notify(MixSuccess(autoResult.Name) + warning, Feedback.Success);
-                    else
-                        Notify("Автоподбор  ·  " + Short(autoResult.Name) + "  ·  " + autoResult.Ok + "/8" + warning);
-                }
+                    Notify("Автоподбор  ·  " + Short(autoResult.Name) + "  ·  " + autoResult.Ok + "/8" + warning);
                 else
-                    SmartMessage((autoResult.Name.Contains("|") ? MixSuccess(autoResult.Name) :
-                        "Оба сервиса ответили. " + Short(previous) + " → " + Short(autoResult.Name)) + warning, Feedback.Success);
+                    SmartMessage("Оба сервиса ответили. " + Short(previous) + " → " + Short(autoResult.Name) + warning, Feedback.Success);
             }
             finally { autoSearch = null; autoProgress = autoCandidate = null; }
         }
@@ -326,7 +290,7 @@ partial class PanelApp
         bool active = owned != null && !comparing && autoResult != null && running == autoResult.Name;
         title.Text = searching ? autoProgress : active ? "Подобран при запуске" : "Автоподбор при запуске";
         name.Text = searching ? (autoSearch.IsCancellationRequested ? "Отменяем…" : autoCandidate == null ? "Подготовка…" : Short(autoCandidate)) :
-         active ? (running.Contains("|") ? "Оба сайта ответили" : Short(running)) : CanMix ? "До 5 профилей + 3 сочетания" : "До пяти профилей";
+         active ? Short(running) : "До пяти профилей";
         info.Text = active ? "Discord  " + autoResult.Ds + "   ·   YouTube  " + autoResult.Yt + "   ·   " + autoResult.Latency :
          "Discord и YouTube  ·  без системного прокси";
         if (!searching && owned != null && smartMode != SmartMode.Off && !comparing)

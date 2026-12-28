@@ -213,8 +213,8 @@ partial class PanelApp
     Border AboutCard()
     {
         var about = new StackPanel();
-        about.Children.Add(CardTitle("SmartMix и AutoGen   ·   " + BuildTag));
-        about.Children.Add(UiText("Если для Discord и YouTube нужны разные профили, включите SmartMix и AutoGen в разделе «Ядро». На главной выберите «Автоподбор». Панель запомнит удачную пару и в следующий раз проверит её первой."));
+        about.Children.Add(CardTitle("Что нового   ·   " + BuildTag));
+        about.Children.Add(UiText("В разделе «Автозапуск» выберите, что делать при входе в Windows. Можно оставить панель в трее, запустить Zapret или восстановить последнее подключение."));
         var access = StatusLine(Admin() ? "Панель запущена с правами администратора." : "Обычный режим. Для управления драйвером и правилами DNS понадобится подтверждение Windows.");
         access.Foreground = Color("#C5AEFF");
         about.Children.Add(access);

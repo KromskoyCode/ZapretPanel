@@ -104,9 +104,8 @@ partial class PanelApp
             if (File.Exists(EngineSettings))
             {
                 var a = File.ReadAllLines(EngineSettings);
-                if (a.Length == 2 || a.Length == 3)
+                if (a.Length == 2)
                 {
-                    mixEnabled = a.Length == 3 && a[2] == "mix";
                     if (a[0] == "1" && File.Exists(PathOf(@"bin\winws.exe")))
                         modern = false;
                     if (wsModes.Contains(a[1]))
@@ -117,13 +116,13 @@ partial class PanelApp
         catch (IOException) { }
         catch (UnauthorizedAccessException) { }
     }
-    void StoreEngine(bool v2, string mode, bool mix)
+    void StoreEngine(bool v2, string mode)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(config));
         string temp = EngineSettings + "." + Guid.NewGuid() + ".tmp";
         try
         {
-            File.WriteAllLines(temp, new[] { v2 ? "2" : "1", mode, mix ? "mix" : "off" });
+            File.WriteAllLines(temp, new[] { v2 ? "2" : "1", mode });
             if (File.Exists(EngineSettings))
                 File.Replace(temp, EngineSettings, null);
             else
@@ -131,28 +130,6 @@ partial class PanelApp
         }
         finally { if (File.Exists(temp)) File.Delete(temp); }
     }
-    static Border MixDetailsCard()
-    {
-        var body = new StackPanel { Width = 360 };
-        body.Children.Add(CardTitle("Когда это пригодится?"));
-        body.Children.Add(UiText("Бывает, что на одном профиле открывается Discord, а на другом — YouTube. Чтобы не переключаться между ними вручную, можно попробовать объединить их настройки."));
-        Action<string, string> explain = (title, text) =>
-        {
-            var heading = UiText(title, 14, "#C5AEFF");
-            heading.FontWeight = FontWeights.SemiBold;
-            heading.Margin = new Thickness(0, 10, 0, 3);
-            body.Children.Add(heading);
-            body.Children.Add(UiText(text));
-        };
-        explain("SmartMix", "Допустим, Discord работает на ALT 3, а YouTube — на ALT 7. Панель возьмёт ALT 3 за основу и заменит в нём только настройки YouTube на те, что сработали в ALT 7.");
-        explain("AutoGen", "Панель попробует и другие сочетания, даже если вы ещё не проверяли профили. Исходные профили останутся как есть.");
-        explain("Как включить", "Остановите Zapret, выберите zapret2, поставьте галочку и нажмите «Применить». На главной выберите «Автоподбор» и запустите Zapret.");
-        var note = UiText("Если в этой сети уже помогла пара, панель проверит её первой. Всего за запуск — до пяти профилей и трёх пар. В «Истории пар» на главной видны результаты за 48 часов. Видео и голосовой чат проверьте отдельно.");
-        note.Margin = new Thickness(0, 10, 0, 0);
-        body.Children.Add(note);
-        return DetailsFrame(body);
-    }
-
     void EnginePanel(StackPanel list)
     {
         var box = new StackPanel();
@@ -177,30 +154,10 @@ partial class PanelApp
         row.Children.Add(caption);
         row.Children.Add(pick);
         var info = UiText("Смена ядра доступна после остановки Zapret. У каждого ядра свои профили и история.");
-        var mix = Option("SmartMix и AutoGen для Discord и YouTube", mixEnabled);
-        mix.IsEnabled = modern;
-        mix.ToolTip = "Если для Discord и YouTube нужны разные профили, панель попробует их объединить.";
-        var details = new Button
-        {
-            Content = new TextBlock { Text = "Как это работает?", TextDecorations = TextDecorations.Underline },
-            Background = System.Windows.Media.Brushes.Transparent,
-            Foreground = Color("#C5AEFF"),
-            Padding = new Thickness(4, 0, 4, 0),
-            FontSize = 13,
-            VerticalAlignment = VerticalAlignment.Center
-        };
-        w.RegisterName("mixChoice", mix);
-        w.RegisterName("mixDetails", details);
-        AttachDetails(details, MixDetailsCard);
-        var mixRow = new DockPanel { Margin = new Thickness(0, 0, 0, 5) };
-        DockPanel.SetDock(details, Dock.Right);
-        mixRow.Children.Add(details);
-        mixRow.Children.Add(mix);
-        box.Children.Add(mixRow);
         box.Children.Add(info);
         pick.SelectionChanged += delegate
         {
-            mix.IsEnabled = ws.IsEnabled = pick.SelectedIndex == 0;
+            ws.IsEnabled = pick.SelectedIndex == 0;
             info.Text = "Для смены ядра нажмите «Применить».";
         };
         apply.Click += async delegate
@@ -213,7 +170,7 @@ partial class PanelApp
             bool next = pick.SelectedIndex == 0;
             string mode = wsModes[ws.SelectedIndex];
             changingEngine = true;
-            apply.IsEnabled = pick.IsEnabled = mix.IsEnabled = ws.IsEnabled = false;
+            apply.IsEnabled = pick.IsEnabled = ws.IsEnabled = false;
             Modes();
             try
             {
@@ -225,8 +182,7 @@ partial class PanelApp
                     throw new IOException("Нет профилей выбранного ядра. Распакуйте полный архив.");
                 if (modern != next && Selected != saved && !Notice(w, "Несохранённый выбор будет сброшен. Сменить ядро?", "Смена ядра", "Сменить"))
                     return;
-                StoreEngine(next, mode, mix.IsChecked == true);
-                mixEnabled = mix.IsChecked == true;
+                StoreEngine(next, mode);
                 wsMode = mode;
                 if (modern != next)
                 {
@@ -245,7 +201,7 @@ partial class PanelApp
                 Note("Настройки сохранены. Выбранное ядро запустится с главной страницы.");
             }
             catch (Exception e) { info.Text = e.Message; }
-            finally { changingEngine = false; apply.IsEnabled = pick.IsEnabled = true; mix.IsEnabled = ws.IsEnabled = pick.SelectedIndex == 0; Modes(); Update(); }
+            finally { changingEngine = false; apply.IsEnabled = pick.IsEnabled = true; ws.IsEnabled = pick.SelectedIndex == 0; Modes(); Update(); }
         };
         var card = PanelCard(box);
         w.RegisterName("engineCard", card);
@@ -292,7 +248,6 @@ partial class PanelApp
         Navigate("preferences");
         var pick = Ui<ComboBox>("engineChoice");
         var ws = Ui<ComboBox>("wsChoice");
-        var mix = Ui<CheckBox>("mixChoice");
         if (!modern || names.Count != 24)
             throw new Exception("Initial engine");
         profiles.SelectedIndex = ProfileIndex("general (ALT14)");
@@ -301,17 +256,12 @@ partial class PanelApp
         {
             pick.SelectedIndex = next ? 0 : 1;
             ws.SelectedIndex = 2;
-            if (mix.IsEnabled != next)
-                throw new Exception("Mix engine availability");
-            mix.IsChecked = next;
             Btn("engineApply").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             for (int i = 0; i < 200 && changingEngine; i++)
                 await System.Threading.Tasks.Task.Delay(100);
             if (changingEngine || modern != next || names.Count != (next ? 24 : 22) || File.ReadAllLines(EngineSettings)[0] != (next ? "2" : "1") ||
                ReportDir.EndsWith("Tests-v2") != next || !names.Contains(Selected) || EngineExe != (next ? "winws2.exe" : "winws.exe"))
                 throw new Exception("Switch failed");
-            if (CanMix != next || File.ReadAllLines(EngineSettings)[2] != (next ? "mix" : "off"))
-                throw new Exception("Mix settings");
             if (next && (Selected != "general (ALT14)" || wsMode != "ws-disorder2"))
                 throw new Exception("Profile restore failed");
         }
