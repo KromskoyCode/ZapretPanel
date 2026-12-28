@@ -2,7 +2,7 @@
 
 [Русский](README.md) | [English](README.en.md)
 
-[![Release v2.1.0-beta.15](https://img.shields.io/badge/release-v2.1.0--beta.15-orange)](https://github.com/KromskoyCode/ZapretPanel/releases/tag/v2.1.0-beta.15)
+[![Release v2.1.0-beta.16](https://img.shields.io/badge/release-v2.1.0--beta.16-orange)](https://github.com/KromskoyCode/ZapretPanel/releases/tag/v2.1.0-beta.16)
 [![Downloads](https://badgen.net/github/assets-dl/KromskoyCode/ZapretPanel/total)](https://github.com/KromskoyCode/ZapretPanel/releases)
 [![Stars](https://badgen.net/github/stars/KromskoyCode/ZapretPanel)](https://github.com/KromskoyCode/ZapretPanel/stargazers)
 [![CI](https://github.com/KromskoyCode/ZapretPanel/actions/workflows/ci.yml/badge.svg)](https://github.com/KromskoyCode/ZapretPanel/actions/workflows/ci.yml)
@@ -11,11 +11,13 @@
 
 **Подберите профиль Zapret для Discord и YouTube.** Проверяйте четыре сервиса одним нажатием и переключайтесь между Zapret и Happ в одном окне.
 
-**[Скачать ZapretPanel 2.1 Beta 15 для Windows x64](https://github.com/KromskoyCode/ZapretPanel/releases/download/v2.1.0-beta.15/ZapretPanel-v2.1.0-beta.15-Windows-x64.zip)** · [Проверить SHA-256](https://github.com/KromskoyCode/ZapretPanel/releases/download/v2.1.0-beta.15/SHA256SUMS.txt)
+**Новое в Beta 16** · [Как объединить два профиля для Discord и YouTube](#что-нового)
+
+**[Скачать ZapretPanel 2.1 Beta 16 для Windows x64](https://github.com/KromskoyCode/ZapretPanel/releases/download/v2.1.0-beta.16/ZapretPanel-v2.1.0-beta.16-Windows-x64.zip)** · [Проверить SHA-256](https://github.com/KromskoyCode/ZapretPanel/releases/download/v2.1.0-beta.16/SHA256SUMS.txt)
 
 Windows 10 и 11 x64 · .NET Framework 4.8 · Бета-версия без цифровой подписи
 
-SHA-256 · `e4a47d4b4e0e6ae5a0b79af3bf920fcfb32dcfe245b701f51c624d805a7f1b04`
+SHA-256 · `3b23d8422356a4414078b95ee423f361632f1c02198860b199baf2158d69ac34`
 
 [![Обзор за 17 секунд — автоподбор, проверка сервисов, Умная связь и проверка скорости](docs/screenshots/tour.gif)](#скриншоты)
 
@@ -38,12 +40,29 @@ SHA-256 · `e4a47d4b4e0e6ae5a0b79af3bf920fcfb32dcfe245b701f51c624d805a7f1b04`
 
 | Обычно | С ZapretPanel |
 | --- | --- |
-| Профили перебираются вручную запуском BAT-файлов | **Автоподбор** проверяет до пяти профилей и оставляет первый, с которым ответят Discord и YouTube |
+| Профили перебираются вручную запуском BAT-файлов | **Автоподбор** проверяет до пяти профилей и, если включены SmartMix и AutoGen, до трёх пар |
 | Непонятно, работает ли выбранный профиль | Кнопка **«Проверить»** показывает доступность Discord, YouTube, ChatGPT и Telegram |
 | Zapret и Happ приходится переключать отдельно | Оба режима и переключение между ними — в одном окне и в трее |
 | Результаты тестов теряются | История сравнений за 48 часов, избранное, свои названия профилей и рейтинг |
 
 ## Что нового
+
+**Beta 16 · SmartMix и AutoGen**
+
+Если на одном профиле открывается Discord, а на другом YouTube, панель может объединить их настройки. **По умолчанию функция выключена.** Если оба сервиса уже работают, менять настройки не нужно.
+
+- **SmartMix** выбирает пару по результатам проверок. Например, в паре «ALT 3 + ALT 7» панель берёт ALT 3 за основу и заменяет только правило YouTube на правило из ALT 7.
+- **AutoGen** пробует другие совместимые пары, даже если истории ещё нет. Исходные профили остаются без изменений.
+- **Быстрый повторный запуск.** Панель сначала проверяет последнюю удачную пару в этой сети с тем же режимом YouTube WS. За запуск она может проверить до пяти обычных профилей и трёх пар, включая повторную попытку.
+- **История пар** на главной показывает результаты за 48 часов и отмечает, с какой пары начнётся следующий подбор. Когда оба сайта ответят, панель покажет в уведомлении и на главной, какой профиль используется для каждого сервиса.
+
+**Как включить**
+
+Остановите Zapret. На главной нажмите **Настроить** под выбором профиля. Выберите **zapret2**, включите **SmartMix и AutoGen** и нажмите **Применить**. На главной выберите **Автоподбор** и запустите Zapret.
+
+![История пар с результатами проверок Discord и YouTube](docs/screenshots/pairs-beta16.png)
+
+*Пример с тестовыми данными. 3/4 означает, что сайт ответил на три запроса из четырёх. Воспроизведение видео и голосовой чат проверьте отдельно.*
 
 **Beta 15 · Проверка скорости.** Панель прогревает четыре HTTPS-соединения и измеряет суммарную скорость передачи. Размер блоков подстраивается под скорость соединения. В окне замера есть пояснение о точности результата.
 
@@ -51,7 +70,7 @@ SHA-256 · `e4a47d4b4e0e6ae5a0b79af3bf920fcfb32dcfe245b701f51c624d805a7f1b04`
 
 Щёлкните правой кнопкой по значку в трее, чтобы проверить Discord и YouTube, открыть сравнение профилей или завершить игровой режим. Управление Zapret и Happ доступно в меню **···**.
 
-[Подробнее о релизе](https://github.com/KromskoyCode/ZapretPanel/releases/tag/v2.1.0-beta.15) · [Анимация поиска](docs/screenshots/game-search.gif) · [Как пользоваться библиотекой](docs/guide.md#игры)
+[Подробнее о релизе](https://github.com/KromskoyCode/ZapretPanel/releases/tag/v2.1.0-beta.16) · [Анимация поиска](docs/screenshots/game-search.gif) · [Как пользоваться библиотекой](docs/guide.md#игры)
 
 **Состояние сети и проверка скорости.** Откройте **Состояние сети → Обзор** и нажмите **Проверить скорость**. Панель измерит скорость скачивания и отправки, задержку и её колебания. Если HOSTKEY (Москва) недоступен, панель повторяет замер через Cloudflare. Каждый задействованный сервер видит IP подключения. Результат приблизительный. Скорость зависит от маршрута до сервера, нагрузки на сеть и настроек VPN, поэтому показания разных сервисов могут отличаться. На тест уходит до 192 МиБ, с повтором — до 256 МиБ тестовых данных. Последние 10 результатов хранятся на компьютере. [Как работает проверка](docs/guide.md#проверка-скорости).
 

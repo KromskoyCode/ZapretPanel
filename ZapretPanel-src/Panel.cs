@@ -72,6 +72,12 @@ partial class PanelApp
     }
     static string Original(string s)
     {
+        if (s.Contains("|"))
+        {
+            var fields = s.Split('|');
+            if (fields.Length == 4)
+                return fields[0] + " · " + Original(fields[2]) + " + " + Original(fields[3]);
+        }
         return s == "general" ? "Основной" : Regex.Replace(s, @"^general \((.+)\)$", "$1");
     }
     static ImageSource LoadBrand()
@@ -376,7 +382,7 @@ partial class PanelApp
     string Arguments(string name)
     {
         if (!names.Contains(name))
-            throw new Exception("Выберите профиль.");
+            return MixedArguments(name);
         string tcp = "12", udp = "12", flag = EnginePath(@"utils\game_filter.enabled");
         if (File.Exists(flag))
         {
@@ -888,6 +894,7 @@ partial class PanelApp
         if (VerifyFiles("") != "")
             throw new Exception("Component mismatch");
         TestEngines(false);
+        TestMix();
         ValidatePrefs(ExportPrefs());
         TestV2();
         Relay.Test();
@@ -902,7 +909,24 @@ partial class PanelApp
         StartProcess(Path.Combine(Environment.SystemDirectory, "ping.exe"), "-n 10 127.0.0.1", Environment.SystemDirectory);
         if (owned.HasExited)
             throw new Exception("Test process failed");
-        StopOwnedAsync().GetAwaiter().GetResult();
+        var savedRunning = running;
+        bool savedMix = mixEnabled;
+        try
+        {
+            mixEnabled = true;
+            running = "SmartMix|" + wsMode + "|general (ALT3)|general (ALT7)";
+            ShowMixStatus();
+            if (!Label("mixAdvice").Text.Contains("Discord — ALT3") || !Label("mixAdvice").Text.Contains("YouTube — ALT7") ||
+                Btn("mixHistory").Visibility != Visibility.Visible)
+                throw new Exception("Active pair indicator");
+        }
+        finally
+        {
+            running = savedRunning;
+            mixEnabled = savedMix;
+            StopOwnedAsync().GetAwaiter().GetResult();
+            ShowMixStatus();
+        }
         if (owned != null)
             throw new Exception("Async stop");
         foreach (string name in names)
@@ -1009,7 +1033,7 @@ partial class PanelApp
         grid.UpdateLayout();
         if (Ui<DockPanel>("dashboard").ActualHeight < 480)
             throw new Exception("Home does not fit");
-        foreach (string id in new[] { "qualityTitle", "qualityHint", "qualityDelay", "qualityLoss", "uptime" })
+        foreach (string id in new[] { "qualityTitle", "qualityHint", "qualityDelay", "qualityLoss", "uptime", "mixAdvice" })
         {
             var field = Label(id);
             var origin = field.TranslatePoint(new Point(), grid);

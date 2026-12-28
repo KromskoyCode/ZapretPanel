@@ -329,12 +329,17 @@ partial class PanelApp
         File.Move(path + ".tmp", path);
         foreach (var row in results)
             row.Network = network;
-        reportCache.Insert(0, new SavedComparison { Utc = DateTime.UtcNow, Rows = results.ToList() });
+        reportCache.Insert(0, new SavedComparison
+        {
+            Utc = DateTime.UtcNow,
+            Rows = results.Where(s => names.Contains(s.Name)).ToList(),
+            Mixed = results.Where(s => !names.Contains(s.Name)).ToList()
+        });
     }
     void LastReport()
     {
         scores = new List<Score>();
-        var last = RecentReports().FirstOrDefault();
+        var last = RecentReports().FirstOrDefault(r => r.Rows.Count != 0);
         if (last == null)
             return;
         scores = new List<Score>(last.Rows);

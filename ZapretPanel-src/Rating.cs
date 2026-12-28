@@ -45,6 +45,7 @@ partial class PanelApp
     {
         public DateTime Utc;
         public List<Score> Rows;
+        public List<Score> Mixed = new List<Score>();
     }
     List<SavedComparison> reportCache = new List<SavedComparison>();
     IEnumerable<SavedComparison> RecentReports()
@@ -65,9 +66,10 @@ partial class PanelApp
                 var utc = File.GetLastWriteTimeUtc(path);
                 if (utc <= cutoff || !ReportPath(dir, path))
                     continue;
-                var rows = ReadScores(path, allowed);
-                if (rows.Count > 0)
-                    reports.Add(new SavedComparison { Utc = utc, Rows = rows });
+                var mixed = new List<Score>();
+                var rows = ReadScores(path, allowed, mixed);
+                if (rows.Count > 0 || mixed.Count > 0)
+                    reports.Add(new SavedComparison { Utc = utc, Rows = rows, Mixed = mixed });
             }
             catch (IOException) { }
             catch (UnauthorizedAccessException) { }
@@ -96,7 +98,7 @@ partial class PanelApp
         return groups.Values.OrderByDescending(r => (double)Hits(r, tab) / r.Runs)
          .ThenByDescending(r => r.Runs).ThenBy(r => r.Timed == 0 ? int.MaxValue : r.Median).ThenBy(r => r.Name).ToList();
     }
-    static List<Score> ReadScores(string path, HashSet<string> allowed)
+    static List<Score> ReadScores(string path, HashSet<string> allowed, List<Score> mixed)
     {
         var rows = new List<Score>();
         var used = new HashSet<string>();
@@ -113,11 +115,11 @@ partial class PanelApp
             var a = line.Split(';');
             int ds, yt, ms;
             bool failed;
-            if (a.Length != 6 || !allowed.Contains(a[0]) || !int.TryParse(a[1], out ds) || ds < 0 || ds > 4 ||
+            if (a.Length != 6 || (!allowed.Contains(a[0]) && Recipe(a[0], allowed) == null) || !int.TryParse(a[1], out ds) || ds < 0 || ds > 4 ||
              !int.TryParse(a[2], out yt) || yt < 0 || yt > 4 || !int.TryParse(a[3], out ms) || ms < 0 ||
              !bool.TryParse(a[4], out failed) || !used.Add(a[0]))
                 continue;
-            rows.Add(new Score { Name = a[0], Discord = ds, Youtube = yt, Median = ms, Failed = failed, Network = a[5] });
+            (allowed.Contains(a[0]) ? rows : mixed).Add(new Score { Name = a[0], Discord = ds, Youtube = yt, Median = ms, Failed = failed, Network = a[5] });
         }
         return rows;
     }
