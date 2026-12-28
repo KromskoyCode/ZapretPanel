@@ -14,7 +14,7 @@ using System.Windows.Threading;
 
 partial class PanelApp
 {
-    // One HTTPS stream per direction. Count only complete, acknowledged transfers.
+    // Keep the timing connection separate from the four data connections.
     class SpeedTest
     {
         volatile bool backup;
@@ -32,16 +32,25 @@ partial class PanelApp
                 return backup ? "https://speed.cloudflare.com" : "https://spd-rudp.hostkey.ru";
             }
         }
-        const int HostKeyMiB = 10;
-        const int DownloadBytes = 10000000, UploadBytes = 1000000;
+        const int MiB = 1048576, Streams = 4;
+        const int MainLimit = 96 * MiB, BackupLimit = 32 * MiB;
+        const double TargetSeconds = 3.5;
         public class Result
         {
             public string When, Mode, Provider;
             public double Down, Up;
-            public int Idle, Loaded, Jitter;
+            public int Idle, Loaded, Jitter, Connections;
         }
         public volatile string Phase = "Соединяемся…";
-        public volatile float Live;
+        volatile Window active;
+        public double Live
+        {
+            get
+            {
+                var window = active;
+                return window == null ? 0 : Rate(Volatile.Read(ref window.Progress), window.Clock.Elapsed.TotalSeconds);
+            }
+        }
         readonly CancellationToken cancel;
         readonly string group = Guid.NewGuid().ToString();
         public SpeedTest(CancellationToken token)
@@ -54,15 +63,15 @@ partial class PanelApp
             return bytes * 8e-6 / Math.Max(0.001, seconds);
         }
 
-        double Transfer(int bytes, bool upload)
+        double Transfer(int bytes, bool upload, int lane = -1, Window window = null)
         {
             cancel.ThrowIfCancellationRequested();
             bool probe = bytes == 0;
-            string url = !backup ? (upload || probe ? "/empty" : "/garbage?ckSize=" + HostKeyMiB) :
+            string url = !backup ? (upload || probe ? "/empty" : "/garbage?ckSize=" + bytes / MiB) :
                 upload ? "/__up" : "/__down?bytes=" + bytes;
             var request = (HttpWebRequest)WebRequest.Create(Server + url);
             request.UserAgent = "ZapretPanel/2.1";
-            request.ConnectionGroupName = group + (probe ? "-timing" : "");
+            request.ConnectionGroupName = group + lane;
             request.AllowAutoRedirect = false;
             request.Timeout = request.ReadWriteTimeout = probe ? 5000 : 20000;
             request.CachePolicy = new System.Net.Cache.RequestCachePolicy(System.Net.Cache.RequestCacheLevel.NoCacheNoStore);
@@ -83,7 +92,8 @@ partial class PanelApp
                             int count = Math.Min(bytes - sent, buffer.Length);
                             stream.Write(buffer, 0, count);
                             sent += count;
-                            Live = (float)Rate(sent, timer.Elapsed.TotalSeconds);
+                            if (window != null)
+                                Interlocked.Add(ref window.Progress, count);
                         }
                     }
                 }
@@ -101,14 +111,14 @@ partial class PanelApp
                             received += count;
                             if (expectEmpty || received > (upload ? 65536 : bytes))
                                 throw new InvalidDataException();
-                            if (!upload && !probe)
-                                Live = (float)Rate(received, timer.Elapsed.TotalSeconds);
+                            if (!upload && window != null)
+                                Interlocked.Add(ref window.Progress, count);
                         }
                         if (!upload && received != bytes)
                             throw new InvalidDataException();
                     }
                 }
-                return probe ? timer.Elapsed.TotalMilliseconds : Rate(bytes, timer.Elapsed.TotalSeconds);
+                return probe ? timer.Elapsed.TotalMilliseconds : timer.Elapsed.TotalSeconds;
             }
         }
 
@@ -120,16 +130,89 @@ partial class PanelApp
             return (int)Math.Round((values[(values.Count - 1) / 2] + values[values.Count / 2]) / 2);
         }
 
+        // Each connection warms up once. Only successful requests enter the final rate.
+        static int NextBlock(int bytes, double seconds, bool upload)
+        {
+            // HOSTKEY rejects POST bodies above 1 MiB (HTTP 413).
+            int unit = upload ? MiB / 4 : MiB;
+            int units = (int)Math.Round(bytes * 0.6 / Math.Max(0.001, seconds) / unit);
+            return Math.Max(unit, Math.Min(upload ? 4 : 8, units) * unit);
+        }
+
+        sealed class Window
+        {
+            public readonly Stopwatch Clock = Stopwatch.StartNew();
+            public int Progress;
+            int remaining;
+            public Window(int budget)
+            {
+                remaining = budget;
+            }
+            public int Reserve(int requested)
+            {
+                lock (this)
+                {
+                    if (Clock.Elapsed.TotalSeconds >= TargetSeconds)
+                        return 0;
+                    int bytes = Math.Min(remaining, requested);
+                    remaining -= bytes;
+                    return bytes;
+                }
+            }
+        }
+
+        int StreamBlocks(int lane, bool upload, int block, Window window)
+        {
+            int completed = 0;
+            while (true)
+            {
+                int bytes = window.Reserve(block);
+                if (bytes == 0)
+                    return completed;
+                double seconds = Transfer(bytes, upload, lane, window);
+                completed += bytes;
+                block = NextBlock(bytes, seconds, upload);
+            }
+        }
+
         async Task<double> Measure(bool upload, List<double> samples)
         {
-            Live = 0;
-            Phase = upload ? "Отправка" : "Скачивание";
-            int bytes = upload ? UploadBytes : (backup ? DownloadBytes : HostKeyMiB * 1048576);
-            var transfer = Task.Run(() => Transfer(bytes, upload));
-            // Discard timing requests which finish after the transfer.
-            for (int i = 0; i < 10 && !transfer.IsCompleted; i++)
+            string direction = upload ? "Отправка" : "Скачивание";
+            Phase = direction + " · прогрев";
+            int warm = upload ? MiB / 4 : MiB;
+            var times = await Task.WhenAll(Enumerable.Range(0, Streams).Select(lane =>
+                Task.Run(() => Transfer(warm, upload, lane)))).ConfigureAwait(false);
+            cancel.ThrowIfCancellationRequested();
+
+            Phase = direction;
+            var window = new Window((backup ? BackupLimit : MainLimit) - Streams * warm);
+            active = window;
+            try
             {
-                await Task.WhenAny(transfer, Task.Delay(150)).ConfigureAwait(false);
+                var transfer = RunStreams(upload, warm, times, window);
+                await Task.WhenAll(transfer, SampleLoaded(transfer, samples)).ConfigureAwait(false);
+                double speed = await transfer.ConfigureAwait(false);
+                cancel.ThrowIfCancellationRequested();
+                return speed;
+            }
+            finally
+            {
+                active = null;
+            }
+        }
+
+        async Task<double> RunStreams(bool upload, int warm, double[] times, Window window)
+        {
+            var bytes = await Task.WhenAll(Enumerable.Range(0, Streams).Select(lane => Task.Run(() =>
+                StreamBlocks(lane, upload, NextBlock(warm, times[lane], upload), window)))).ConfigureAwait(false);
+            return Rate(bytes.Sum(), window.Clock.Elapsed.TotalSeconds);
+        }
+
+        async Task SampleLoaded(Task transfer, List<double> samples)
+        {
+            while (!transfer.IsCompleted && !cancel.IsCancellationRequested)
+            {
+                await Task.WhenAny(transfer, Task.Delay(200)).ConfigureAwait(false);
                 if (transfer.IsCompleted || cancel.IsCancellationRequested)
                     break;
                 try
@@ -148,7 +231,6 @@ partial class PanelApp
                 catch (InvalidDataException) { break; }
                 catch (OperationCanceledException) { break; }
             }
-            return await transfer.ConfigureAwait(false);
         }
 
         public async Task<Result> Run()
@@ -166,7 +248,6 @@ partial class PanelApp
             catch (InvalidDataException) { }
 
             cancel.ThrowIfCancellationRequested();
-            Live = 0;
             Phase = "Подключаем резервный сервер…";
             backup = true;
             return await RunOnce().ConfigureAwait(false);
@@ -185,7 +266,7 @@ partial class PanelApp
                 double jitter = 0;
                 for (int i = 1; i < idle.Count; i++)
                     jitter += Math.Abs(idle[i] - idle[i - 1]);
-                var result = new Result { Provider = Provider, Idle = Median(idle), Jitter = (int)Math.Round(jitter / (idle.Count - 1)) };
+                var result = new Result { Connections = Streams, Provider = Provider, Idle = Median(idle), Jitter = (int)Math.Round(jitter / (idle.Count - 1)) };
                 result.Down = await Measure(false, loaded).ConfigureAwait(false);
                 result.Up = await Measure(true, loaded).ConfigureAwait(false);
                 result.Loaded = Median(loaded);
@@ -195,8 +276,8 @@ partial class PanelApp
             finally
             {
                 var point = ServicePointManager.FindServicePoint(new Uri(Server), WebRequest.DefaultWebProxy);
-                point.CloseConnectionGroup(group);
-                point.CloseConnectionGroup(group + "-timing");
+                for (int lane = -1; lane < Streams; lane++)
+                    point.CloseConnectionGroup(group + lane);
             }
         }
         public static void CheckCalculations()
@@ -204,6 +285,12 @@ partial class PanelApp
             if (Math.Abs(Rate(1000000, 2) - 4) > .001 || Median(new List<double> { 21, 100, 19, 17 }) != 20 ||
                 Median(new List<double>()) != -1)
                 throw new Exception("Speed calculations");
+            var window = new Window(3 * MiB);
+            if (NextBlock(MiB, 5, false) != MiB || NextBlock(MiB, .001, true) != MiB ||
+                NextBlock(MiB, .3, false) != 2 * MiB || NextBlock(MiB, 5, true) != MiB / 4 ||
+                window.Reserve(2 * MiB) != 2 * MiB || window.Reserve(2 * MiB) != MiB || window.Reserve(MiB) != 0 ||
+                2 * (MainLimit + BackupLimit) != 256 * MiB)
+                throw new Exception("Adaptive block size or traffic limit");
             var stopped = new SpeedTest(new CancellationToken(true));
             try
             {
@@ -225,7 +312,7 @@ partial class PanelApp
         readonly Grid speedMain = new Grid();
         readonly DockPanel speedHistory = new DockPanel();
         readonly Grid speedPage = new Grid { Visibility = Visibility.Collapsed, Margin = new Thickness(0, 12, 0, 0) };
-        readonly TextBlock speedNote = UiText("Для точного замера приостановите загрузки и закройте видео.", 14, "#F6F6FC");
+        readonly TextBlock speedNote = UiText("Перед замером приостановите загрузки и закройте видео.", 14, "#F6F6FC");
         readonly TextBlock speedProvider = UiText("    ·    HOSTKEY · Москва");
         readonly TextBlock phase = UiText("Мбит/с");
         readonly TextBlock reading = UiText("—", 34, "#79EBC8");
@@ -316,6 +403,7 @@ partial class PanelApp
                 cell.Children.Add(speedValues[i]);
                 (i < 2 ? speeds : delays).Children.Add(cell);
             }
+            speedValues[0].ToolTip = speedValues[1].ToolTip = "Средняя скорость по четырём HTTPS-соединениям после прогрева.";
             speedValues[2].ToolTip = "Время ответа сервера по HTTPS без тестовой нагрузки.";
             speedValues[3].ToolTip = "Время ответа во время передачи данных. Прочерк означает, что замер не успел завершиться.";
             speedValues[4].ToolTip = "Средняя разница между соседними замерами задержки.";
@@ -323,7 +411,8 @@ partial class PanelApp
             right.Children.Add(delays);
             speedNote.Margin = new Thickness(0, 12, 0, 6);
             right.Children.Add(speedNote);
-            right.Children.Add(UiText("До 23 МБ. Сервер видит ваш IP. Резерв — Cloudflare."));
+            right.Children.Add(UiText("Скорость указана приблизительно и зависит от маршрута до сервера."));
+            right.Children.Add(UiText("До 256 МиБ. Резерв — Cloudflare. Сервер видит ваш IP."));
             var header = new DockPanel { Margin = new Thickness(0, 0, 0, 6) };
             historyButton.MinHeight = 30;
             historyButton.Margin = new Thickness(0);
@@ -462,7 +551,7 @@ partial class PanelApp
                 var mode = UiText(label, 13, "#BCA6FF");
                 mode.TextWrapping = TextWrapping.NoWrap;
                 mode.TextTrimming = TextTrimming.CharacterEllipsis;
-                mode.ToolTip = label;
+                mode.ToolTip = label + (r.Connections > 1 ? " · 4 потока" : " · 1 поток");
                 row.Children.Add(mode);
                 historyRows.Children.Add(row);
             }
