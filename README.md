@@ -2,7 +2,7 @@
 
 [Русский](README.md) | [English](README.en.md)
 
-[![Release v2.1.0-beta.16](https://img.shields.io/badge/release-v2.1.0--beta.16-orange)](https://github.com/KromskoyCode/ZapretPanel/releases/tag/v2.1.0-beta.16)
+[![Release v2.1.0-beta.17](https://img.shields.io/badge/release-v2.1.0--beta.17-orange)](https://github.com/KromskoyCode/ZapretPanel/releases/tag/v2.1.0-beta.17)
 [![Downloads](https://badgen.net/github/assets-dl/KromskoyCode/ZapretPanel/total)](https://github.com/KromskoyCode/ZapretPanel/releases)
 [![Stars](https://badgen.net/github/stars/KromskoyCode/ZapretPanel)](https://github.com/KromskoyCode/ZapretPanel/stargazers)
 [![CI](https://github.com/KromskoyCode/ZapretPanel/actions/workflows/ci.yml/badge.svg)](https://github.com/KromskoyCode/ZapretPanel/actions/workflows/ci.yml)
@@ -11,13 +11,13 @@
 
 **Подберите профиль Zapret для Discord и YouTube.** Проверяйте четыре сервиса одним нажатием и переключайтесь между Zapret и Happ в одном окне.
 
-**Новое в Beta 16** · [Как объединить два профиля для Discord и YouTube](#что-нового)
+**Новое в Beta 17** · [Game Filter и восстановление автозапуска](#что-нового)
 
-**[Скачать ZapretPanel 2.1 Beta 16 для Windows x64](https://github.com/KromskoyCode/ZapretPanel/releases/download/v2.1.0-beta.16/ZapretPanel-v2.1.0-beta.16-Windows-x64.zip)** · [Проверить SHA-256](https://github.com/KromskoyCode/ZapretPanel/releases/download/v2.1.0-beta.16/SHA256SUMS.txt)
+**[Скачать ZapretPanel 2.1 Beta 17 для Windows x64](https://github.com/KromskoyCode/ZapretPanel/releases/download/v2.1.0-beta.17/ZapretPanel-v2.1.0-beta.17-Windows-x64.zip)** · [Проверить SHA-256](https://github.com/KromskoyCode/ZapretPanel/releases/download/v2.1.0-beta.17/SHA256SUMS.txt)
 
 Windows 10 и 11 x64 · .NET Framework 4.8 · Бета-версия без цифровой подписи
 
-SHA-256 · `3b23d8422356a4414078b95ee423f361632f1c02198860b199baf2158d69ac34`
+SHA-256 · `f34529f1fe1516bb015f12c10a7cd4fd9691c5db839ea984095cce4dad71b462`
 
 [![Обзор за 17 секунд — автоподбор, проверка сервисов, Умная связь и проверка скорости](docs/screenshots/tour.gif)](#скриншоты)
 
@@ -47,6 +47,10 @@ SHA-256 · `3b23d8422356a4414078b95ee423f361632f1c02198860b199baf2158d69ac34`
 
 ## Что нового
 
+**Beta 17 · Game Filter и восстановление автозапуска**
+
+В «Настройках» → «Ядро» выберите UDP, TCP или оба протокола для игрового трафика. По умолчанию фильтр выключен. Выбранные протоколы видны рядом с названием ядра на главной. После переноса панели откройте «Настройки» → «Автозапуск», чтобы исправить старый путь без редактирования реестра.
+
 **Beta 16 · SmartMix и AutoGen**
 
 Если на одном профиле открывается Discord, а на другом YouTube, панель может объединить их настройки. **По умолчанию функция выключена.** Если оба сервиса уже работают, менять настройки не нужно.
@@ -70,7 +74,7 @@ SHA-256 · `3b23d8422356a4414078b95ee423f361632f1c02198860b199baf2158d69ac34`
 
 Щёлкните правой кнопкой по значку в трее, чтобы проверить Discord и YouTube, открыть сравнение профилей или завершить игровой режим. Управление Zapret и Happ доступно в меню **···**.
 
-[Подробнее о релизе](https://github.com/KromskoyCode/ZapretPanel/releases/tag/v2.1.0-beta.16) · [Анимация поиска](docs/screenshots/game-search.gif) · [Как пользоваться библиотекой](docs/guide.md#игры)
+[Подробнее о релизе](https://github.com/KromskoyCode/ZapretPanel/releases/tag/v2.1.0-beta.17) · [Анимация поиска](docs/screenshots/game-search.gif) · [Как пользоваться библиотекой](docs/guide.md#игры)
 
 **Состояние сети и проверка скорости.** Откройте **Состояние сети → Обзор** и нажмите **Проверить скорость**. Панель измерит скорость скачивания и отправки, задержку и её колебания. Если HOSTKEY (Москва) недоступен, панель повторяет замер через Cloudflare. Каждый задействованный сервер видит IP подключения. Результат приблизительный. Скорость зависит от маршрута до сервера, нагрузки на сеть и настроек VPN, поэтому показания разных сервисов могут отличаться. На тест уходит до 192 МиБ, с повтором — до 256 МиБ тестовых данных. Последние 10 результатов хранятся на компьютере. [Как работает проверка](docs/guide.md#проверка-скорости).
 

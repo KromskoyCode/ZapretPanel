@@ -262,8 +262,6 @@ partial class PanelApp
         Btn("ai").IsEnabled = Btn("dnsTile").IsEnabled = !locked;
         ShowSuggestion();
         string status = switching ? "Переключение…" : other && connected ? "Два режима" : other ? "Внешний winws" : on ? "Zapret активен" : connected ? "Happ активен" : waiting ? "Проверка Xray" : "Отключено";
-        Btn("engineLink").Content = EngineName + "   ▾";
-        Btn("engineLink").ToolTip = EngineExe + (modern ? "   ·   YouTube WS   " + wsMode : "");
         var h = Btn("happ");
         bool wasOn = Equals(power.Tag, "Включён"), wasHapp = Equals(h.Tag, "Включён");
         power.Tag = transition == "zapret-off" ? "Остановка…" : transition == "zapret-on" ? "Запуск…" : on || other ? "Включён" : "Выключен";

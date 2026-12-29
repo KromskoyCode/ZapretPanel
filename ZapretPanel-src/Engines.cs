@@ -81,21 +81,26 @@ partial class PanelApp
         if (!Directory.Exists(dir))
             return new string[0];
         return Directory.GetFiles(dir, "general*.bat").Select(Path.GetFileNameWithoutExtension)
-         .Where(n => !v2 || componentHashes.ContainsKey(@"zapret2\" + n + ".bat"))
+         .Where(n => componentHashes.ContainsKey((v2 ? @"zapret2\" : "") + n + ".bat"))
          .OrderBy(x => Regex.Replace(x, @"\d+", m => m.Value.PadLeft(5, '0'))).ToArray();
     }
+    // Keep the shared component list compatible with Beta 15/16. Both resources are required.
+    static readonly string[] IntegrityLists = { "components.sha256", "profiles.sha256" };
     void ReadEngine()
     {
-        using (var stream = Assembly.GetExecutingAssembly().GetManifestResourceStream("components.sha256"))
-        using (var reader = new StreamReader(stream))
+        foreach (string resource in IntegrityLists)
         {
-            string line;
-            while ((line = reader.ReadLine()) != null)
+            using (var stream = Assembly.GetExecutingAssembly().GetManifestResourceStream(resource))
+            using (var reader = new StreamReader(stream))
             {
-                int sep = line.LastIndexOf(' ');
-                if (sep <= 0 || line.Length - sep != 65)
-                    throw new InvalidDataException("Проверьте список компонентов.");
-                componentHashes.Add(line.Substring(0, sep), line.Substring(sep + 1));
+                string line;
+                while ((line = reader.ReadLine()) != null)
+                {
+                    int sep = line.LastIndexOf(' ');
+                    if (sep <= 0 || line.Length - sep != 65)
+                        throw new InvalidDataException("Проверьте список компонентов.");
+                    componentHashes.Add(line.Substring(0, sep), line.Substring(sep + 1));
+                }
             }
         }
         modern = File.Exists(PathOf(@"zapret2\bin\winws2.exe"));
@@ -120,16 +125,65 @@ partial class PanelApp
     void StoreEngine(bool v2, string mode, bool mix)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(config));
-        string temp = EngineSettings + "." + Guid.NewGuid() + ".tmp";
+        WriteEngineFile(EngineSettings, new[] { v2 ? "2" : "1", mode, mix ? "mix" : "off" });
+    }
+    static void WriteEngineFile(string path, string[] lines)
+    {
+        string temp = path + "." + Guid.NewGuid() + ".tmp";
         try
         {
-            File.WriteAllLines(temp, new[] { v2 ? "2" : "1", mode, mix ? "mix" : "off" });
-            if (File.Exists(EngineSettings))
-                File.Replace(temp, EngineSettings, null);
+            File.WriteAllLines(temp, lines);
+            if (File.Exists(path))
+                File.Replace(temp, path, null);
             else
-                File.Move(temp, EngineSettings);
+                File.Move(temp, path);
         }
         finally { if (File.Exists(temp)) File.Delete(temp); }
+    }
+    static readonly string[] filterModes = { "disabled", "udp", "tcp", "all" };
+    class GameFilterSettings
+    {
+        public string Mode;
+        public string[] Lines;
+    }
+    string GameFilterPath(bool v2)
+    {
+        return PathOf(v2 ? @"zapret2\utils\game_filter.enabled" : @"utils\game_filter.enabled");
+    }
+    GameFilterSettings ReadGameFilter(bool v2)
+    {
+        string path = GameFilterPath(v2);
+        var lines = File.Exists(path) ? File.ReadAllLines(path) : new string[0];
+        string mode = lines.Select(x => x.Trim().ToLowerInvariant())
+            .FirstOrDefault(x => x.StartsWith("mode=") || filterModes.Contains(x)) ?? "disabled";
+        mode = mode.Substring(mode.StartsWith("mode=") ? 5 : 0);
+        return new GameFilterSettings { Mode = filterModes.Contains(mode) ? mode : "disabled", Lines = lines };
+    }
+    void RefreshEngineLink()
+    {
+        string mode;
+        try
+        {
+            mode = ReadGameFilter(modern).Mode;
+        }
+        catch (IOException) { mode = null; }
+        catch (UnauthorizedAccessException) { mode = null; }
+        string label = mode == null ? "?" : mode == "all" ? "TCP + UDP" : mode.ToUpperInvariant();
+        string title = mode == "disabled" ? EngineName : (modern ? "zapret2" : "zapret") + "  ·  Game Filter " + label;
+        var link = Btn("engineLink");
+        link.Content = title + "   ▾";
+        link.ToolTip = EngineName + "  ·  " + EngineExe + (modern ? "  ·  YouTube WS " + wsMode : "") +
+            "\nGame Filter — " + (mode == null ? "не удалось прочитать настройки" : mode == "disabled" ? "выключен" : label) +
+            "\nОткрыть настройки ядра";
+    }
+    void StoreGameFilter(bool v2, string mode, GameFilterSettings previous)
+    {
+        if (!ReadGameFilter(v2).Lines.SequenceEqual(previous.Lines))
+            throw new IOException("Настройки Game Filter изменились. Выберите режим ещё раз.");
+        string path = GameFilterPath(v2);
+        var lines = new[] { "mode=" + mode, "tcp=" + Ports(previous.Lines, "tcp"), "udp=" + Ports(previous.Lines, "udp") };
+        Directory.CreateDirectory(Path.GetDirectoryName(path));
+        WriteEngineFile(path, lines);
     }
     static Border MixDetailsCard()
     {
@@ -198,9 +252,76 @@ partial class PanelApp
         mixRow.Children.Add(mix);
         box.Children.Add(mixRow);
         box.Children.Add(info);
+        var filterRow = new WrapPanel { Margin = new Thickness(0, 16, 0, 6) };
+        var title = UiText("Обход блокировок в играх", 14, "#C5AEFF");
+        title.FontWeight = FontWeights.SemiBold;
+        title.Margin = new Thickness(0, 0, 16, 0);
+        filterRow.Children.Add(title);
+        var filter = new ComboBox
+        {
+            ItemsSource = new[] { "Выключен", "Только UDP", "Только TCP", "TCP + UDP" },
+            Width = 160,
+            Padding = ws.Padding
+        };
+        w.RegisterName("gameFilterChoice", filter);
+        System.Windows.Automation.AutomationProperties.SetName(filter, title.Text);
+        filterRow.Children.Add(filter);
+        box.Children.Add(filterRow);
+        box.Children.Add(UiText("Фильтр расширяет список портов, на которых Zapret пытается обойти блокировку. Если игра работает, оставьте его выключенным. Для каждого ядра выбор сохраняется отдельно."));
+        var detail = StatusLine("");
+        box.Children.Add(detail);
+        GameFilterSettings loaded = null;
+        Action describe = delegate
+        {
+            if (loaded == null || filter.SelectedIndex < 0)
+                return;
+            string choice = filterModes[filter.SelectedIndex];
+            switch (choice)
+            {
+                case "udp":
+                    detail.Text = "Попробуйте UDP, если игра запускается, но не удаётся подключиться к матчу или голосовому чату.";
+                    break;
+                case "tcp":
+                    detail.Text = "Попробуйте TCP, если лаунчер не соединяется с сервером или игра зависает при входе в аккаунт.";
+                    break;
+                case "all":
+                    detail.Text = "Выберите TCP + UDP, если игра использует оба протокола и по отдельности они помогают лишь частично.";
+                    break;
+                default:
+                    detail.Text = "Если не удаётся войти в матч, попробуйте UDP. Если не подключается лаунчер, попробуйте TCP. Основные правила Zapret действуют и при выключенном фильтре.";
+                    break;
+            }
+            if (choice != "disabled")
+                detail.Text += "\nФильтр может затронуть другие приложения. Если вырос пинг или появились обрывы, выключите его.";
+            if (choice != loaded.Mode)
+                detail.Text += "\nОстановите Zapret, нажмите «Применить» и запустите его снова.";
+        };
+        filter.SelectionChanged += delegate
+        {
+            describe();
+        };
+        Action loadFilter = delegate
+        {
+            try
+            {
+                loaded = ReadGameFilter(pick.SelectedIndex == 0);
+                filter.SelectedIndex = Array.IndexOf(filterModes, loaded.Mode);
+                filter.IsEnabled = !changingEngine;
+                describe();
+            }
+            catch (Exception e)
+            {
+                loaded = null;
+                filter.IsEnabled = false;
+                filter.SelectedIndex = -1;
+                detail.Text = "Не удалось прочитать Game Filter. " + e.Message;
+            }
+        };
+        loadFilter();
         pick.SelectionChanged += delegate
         {
             mix.IsEnabled = ws.IsEnabled = pick.SelectedIndex == 0;
+            loadFilter();
             info.Text = "Для смены ядра нажмите «Применить».";
         };
         apply.Click += async delegate
@@ -213,7 +334,7 @@ partial class PanelApp
             bool next = pick.SelectedIndex == 0;
             string mode = wsModes[ws.SelectedIndex];
             changingEngine = true;
-            apply.IsEnabled = pick.IsEnabled = mix.IsEnabled = ws.IsEnabled = false;
+            apply.IsEnabled = pick.IsEnabled = mix.IsEnabled = ws.IsEnabled = filter.IsEnabled = false;
             Modes();
             try
             {
@@ -225,6 +346,14 @@ partial class PanelApp
                     throw new IOException("Нет профилей выбранного ядра. Распакуйте полный архив.");
                 if (modern != next && Selected != saved && !Notice(w, "Несохранённый выбор будет сброшен. Сменить ядро?", "Смена ядра", "Сменить"))
                     return;
+                if (loaded != null && filterModes[filter.SelectedIndex] != loaded.Mode)
+                {
+                    try
+                    {
+                        StoreGameFilter(next, filterModes[filter.SelectedIndex], loaded);
+                    }
+                    finally { loadFilter(); }
+                }
                 StoreEngine(next, mode, mix.IsChecked == true);
                 mixEnabled = mix.IsChecked == true;
                 wsMode = mode;
@@ -245,7 +374,16 @@ partial class PanelApp
                 Note("Настройки сохранены. Выбранное ядро запустится с главной страницы.");
             }
             catch (Exception e) { info.Text = e.Message; }
-            finally { changingEngine = false; apply.IsEnabled = pick.IsEnabled = true; mix.IsEnabled = ws.IsEnabled = pick.SelectedIndex == 0; Modes(); Update(); }
+            finally
+            {
+                changingEngine = false;
+                apply.IsEnabled = pick.IsEnabled = true;
+                mix.IsEnabled = ws.IsEnabled = pick.SelectedIndex == 0;
+                filter.IsEnabled = loaded != null;
+                RefreshEngineLink();
+                Modes();
+                Update();
+            }
         };
         var card = PanelCard(box);
         w.RegisterName("engineCard", card);
@@ -255,14 +393,20 @@ partial class PanelApp
     void StartEngine(string args)
     {
         StartProcess(EngineProgram, args, EngineBin);
+        RefreshEngineLink();
     }
     string[] VerifiedLines(string relative)
     {
-        string key = @"zapret2\" + relative, expected;
-        var bytes = File.ReadAllBytes(PathOf(key));
+        string key = (modern ? @"zapret2\" : "") + relative, expected;
+        if (!componentHashes.TryGetValue(key, out expected))
+            throw new InvalidDataException("Файл отсутствует в списке компонентов: " + key);
+        string path = PathOf(key);
+        if ((File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0)
+            throw new InvalidDataException("Ссылка вместо файла компонента: " + key);
+        var bytes = File.ReadAllBytes(path);
         using (var sha = System.Security.Cryptography.SHA256.Create())
         {
-            if (!componentHashes.TryGetValue(key, out expected) || BitConverter.ToString(sha.ComputeHash(bytes)).Replace("-", "") != expected)
+            if (BitConverter.ToString(sha.ComputeHash(bytes)).Replace("-", "") != expected)
                 throw new IOException("Проверьте файл " + key + ". Он отличается от релиза Flowseal.");
         }
         return Encoding.UTF8.GetString(bytes).Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries);
