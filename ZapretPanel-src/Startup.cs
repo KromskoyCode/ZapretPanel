@@ -40,6 +40,23 @@ partial class PanelApp
                 }
         return false;
     }
+    // Recognize an old installation only for migration, never for startup execution.
+    static string PreviousLogin(object value, out int mode, out int seconds)
+    {
+        mode = seconds = 0;
+        string command = value as string;
+        if (String.IsNullOrEmpty(command) || command[0] != '"')
+            return null;
+        int end = command.IndexOf('"', 1);
+        if (end < 5 || command.Length <= end + 1 || command[end + 1] != ' ')
+            return null;
+        string path = command.Substring(1, end - 1);
+        if (!Char.IsLetter(path[0]) || path[1] != ':' || path[2] != '\\' ||
+            path.IndexOfAny(Path.GetInvalidPathChars()) >= 0 ||
+            !path.EndsWith(@"\ZapretPanel.exe", StringComparison.OrdinalIgnoreCase))
+            return null;
+        return ReadLogin(LoginExe + command.Substring(end + 2), out mode, out seconds) ? path : null;
+    }
     static object LoginEntry()
     {
         return Registry.GetValue(@"HKEY_CURRENT_USER\" + RunPath, StartupValue, null);
@@ -128,6 +145,11 @@ partial class PanelApp
         box.Children.Add(summary);
         var hint = StatusLine("");
         box.Children.Add(hint);
+        var repair = UiButton("Восстановить автозапуск");
+        repair.HorizontalAlignment = HorizontalAlignment.Left;
+        repair.Margin = new Thickness(0, 10, 0, 0);
+        box.Children.Add(repair);
+        string previousPath = null;
         object entry = null;
         bool updating = false;
         refreshLogin = delegate
@@ -164,14 +186,26 @@ partial class PanelApp
         Action load = delegate
         {
             updating = true;
+            repair.Visibility = Visibility.Collapsed;
+            previousPath = null;
             try
             {
                 entry = read();
                 int action, seconds;
-                if (!ReadLogin(entry, out action, out seconds))
+                enabled.IsEnabled = ReadLogin(entry, out action, out seconds);
+                if (!enabled.IsEnabled)
                 {
-                    enabled.IsEnabled = false;
-                    hint.Text = "Автозапуск уже настроен для другой копии панели. Отключите его в той копии, чтобы использовать эту.";
+                    previousPath = PreviousLogin(entry, out action, out seconds);
+                    if (previousPath == null)
+                        hint.Text = "Не удалось распознать команду автозапуска ZapretPanel. Запись Windows оставлена без изменений.";
+                    else
+                    {
+                        bool exists = File.Exists(previousPath);
+                        hint.Text = (exists ? "Автозапуск настроен для другой копии панели." :
+                            "Файл панели по старому пути недоступен.") + "\n" + previousPath;
+                        repair.Content = exists ? "Перенести автозапуск" : "Восстановить автозапуск";
+                        repair.Visibility = Visibility.Visible;
+                    }
                 }
                 enabled.IsChecked = enabled.IsEnabled && entry != null;
                 mode.SelectedIndex = action;
@@ -191,6 +225,23 @@ partial class PanelApp
             }
         };
         load();
+        repair.Click += delegate
+        {
+            if (previousPath == null)
+                return;
+            string message = "Заменить путь в автозапуске Windows?\n\nСейчас\n" + previousPath +
+                "\n\nНовый путь\n" + Assembly.GetExecutingAssembly().Location +
+                "\n\n" + mode.SelectedItem + (mode.SelectedIndex == 0 ? "" : " · " + wait.SelectedItem);
+            if (!Notice(w, message, (string)repair.Content, "Заменить путь"))
+                return;
+            try
+            {
+                write(entry, LoginCommand(mode.SelectedIndex, LoginDelays[wait.SelectedIndex]));
+                load();
+                Note("Автозапуск настроен для этой копии панели.");
+            }
+            catch (Exception ex) { load(); Error(ex); }
+        };
         RoutedEventHandler save = delegate
         {
             if (updating || !enabled.IsEnabled)

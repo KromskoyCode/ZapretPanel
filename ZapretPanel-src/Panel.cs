@@ -141,6 +141,7 @@ partial class PanelApp
         };
         Interaction();
         Shell();
+        RefreshEngineLink();
         Btn("settings").Click += delegate
         {
             SettingsWindow();
@@ -383,18 +384,10 @@ partial class PanelApp
     {
         if (!names.Contains(name))
             return MixedArguments(name);
-        string tcp = "12", udp = "12", flag = EnginePath(@"utils\game_filter.enabled");
-        if (File.Exists(flag))
-        {
-            var lines = File.ReadAllLines(flag);
-            string mode = lines.Select(x => x.Trim().ToLowerInvariant()).FirstOrDefault(x => x.StartsWith("mode=") || x == "all" || x == "tcp" || x == "udp") ?? "disabled";
-            mode = mode.Replace("mode=", "");
-            if (mode == "all" || mode == "tcp")
-                tcp = Ports(lines, "tcp");
-            if (mode == "all" || mode == "udp")
-                udp = Ports(lines, "udp");
-        }
-        var script = modern ? VerifiedLines(name + ".bat") : File.ReadAllLines(EnginePath(name + ".bat"));
+        var filter = ReadGameFilter(modern);
+        string tcp = filter.Mode == "all" || filter.Mode == "tcp" ? Ports(filter.Lines, "tcp") : "12";
+        string udp = filter.Mode == "all" || filter.Mode == "udp" ? Ports(filter.Lines, "udp") : "12";
+        var script = VerifiedLines(name + ".bat");
         string marker = "\"%BIN%" + EngineExe + "\"";
         int i = Array.FindIndex(script, x => x.StartsWith("start ") && x.Contains(marker));
         if (i < 0)

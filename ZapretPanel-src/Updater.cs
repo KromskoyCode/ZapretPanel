@@ -79,13 +79,20 @@ partial class PanelApp
             var version = assembly.GetCustomAttributesData().First(a => a.AttributeType == typeof(AssemblyInformationalVersionAttribute));
             if (assembly.GetName().Name != "ZapretPanel" || "v" + version.ConstructorArguments[0].Value != tag)
                 throw new InvalidDataException("Версия EXE не совпадает с релизом.");
-            using (var old = Assembly.GetExecutingAssembly().GetManifestResourceStream("components.sha256"))
-            using (var next = assembly.GetManifestResourceStream("components.sha256"))
-            using (var original = new StreamReader(old))
-            using (var incoming = new StreamReader(next))
+            foreach (string resource in IntegrityLists)
             {
-                if (original.ReadToEnd().Replace("\r", "").TrimEnd() != incoming.ReadToEnd().Replace("\r", "").TrimEnd())
-                    throw new InvalidDataException("Изменился состав компонентов. Установите полный архив со страницы релизов.");
+                using (var old = Assembly.GetExecutingAssembly().GetManifestResourceStream(resource))
+                using (var next = assembly.GetManifestResourceStream(resource))
+                {
+                    if (old == null || next == null)
+                        throw new InvalidDataException("В сборке отсутствует список проверяемых файлов. Установите полный архив.");
+                    using (var original = new StreamReader(old))
+                    using (var incoming = new StreamReader(next))
+                    {
+                        if (original.ReadToEnd().Replace("\r", "").TrimEnd() != incoming.ReadToEnd().Replace("\r", "").TrimEnd())
+                            throw new InvalidDataException("Изменился состав компонентов. Установите полный архив со страницы релизов.");
+                    }
+                }
             }
         }
     }

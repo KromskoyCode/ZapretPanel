@@ -444,6 +444,22 @@ partial class PanelApp
     void TestLogin(WrapPanel tabs)
     {
         int mode, delay;
+        const string oldPath = @"C:\Старая папка\ZapretPanel.exe";
+        const string oldExe = "\"" + oldPath + "\" ";
+        foreach (int action in new[] { 0, 1, 2 })
+            foreach (int seconds in LoginDelays)
+            {
+                string current = LoginCommand(action, seconds);
+                string previous = oldExe + current.Substring(LoginExe.Length);
+                if (ReadLogin(previous, out mode, out delay) ||
+                    PreviousLogin(previous, out mode, out delay) != oldPath ||
+                    LoginCommand(mode, delay) != current)
+                    throw new Exception("Login migration");
+            }
+        foreach (object invalid in new object[] { null, 42, "\"another.exe\" --tray",
+            "\"C:\\Other.exe\" --tray", oldExe + "--tray --restore 99", oldExe + "--tray extra" })
+            if (PreviousLogin(invalid, out mode, out delay) != null)
+                throw new Exception("Invalid login migration");
         foreach (int action in new[] { 0, 1, 2 })
             foreach (int seconds in LoginDelays)
                 if (!ReadLogin(LoginCommand(action, seconds), out mode, out delay) ||
